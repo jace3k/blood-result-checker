@@ -1,12 +1,13 @@
 # Blood result checker
 
 Reads printed blood counts (morfologia krwi) with a phone camera, entirely on
-the device. It copies printed values. It does not interpret them or give
-medical advice.
+the device. It compares the values with the reference ranges printed by the lab
+and gives general hints. It does not make a diagnosis.
 
 Point the camera at the table and hold still, or use a photo. The app reads the
-values, flags doubtful ones, and saves them in the browser after you confirm
-them. It works offline after the first load. Polish and English.
+values and ranges, flags doubtful ones, and saves them in the browser after you
+confirm them. A summary then shows what is within range, what is not, common
+reasons and sensible next steps. It works offline after the first load. Polish and English.
 
 Deployment: [DEPLOY.md](DEPLOY.md).
 
@@ -40,6 +41,8 @@ Synthetic results do not prove real-world accuracy. See
 [test-photos/README.md](test-photos/README.md) for adding real photos.
 
 - `src/app/` is the user interface; OCR runs in a worker
+- `src/insights/` compares values with ranges and holds the explanations; rules
+  and medical sources are in [docs/insights.md](docs/insights.md)
 - `src/pipeline/` runs unchanged in Node and in browsers
 - `src/pipeline/config.ts` holds every tuning parameter
 - `scripts/` generates, measures and tunes

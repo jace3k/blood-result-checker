@@ -2,10 +2,10 @@ import type { PipelineConfig } from './config.ts';
 import { detectTable, refineDetection, type Detection } from './detect.ts';
 import { findOddGlyphs, type GlyphSample } from './glyphs.ts';
 import type { Gray } from './image.ts';
-import { locateCells, type CellLocation } from './locate.ts';
+import { locateCells, locateRanges, type CellLocation } from './locate.ts';
 import type { Ocr } from './ocr.ts';
 import { PARAMS, type Param } from './params.ts';
-import { readCell, type ReadIssue } from './read-cell.ts';
+import { readCell, readRange, type RangeReading, type ReadIssue } from './read-cell.ts';
 import { checkFormulas, type FormulaCheck } from './validate.ts';
 
 export type Issue =
@@ -30,6 +30,8 @@ export interface CellResult {
   /** Empty when nothing suggests a problem. */
   issues: Issue[];
   image: Gray | null;
+  /** The lab's reference range for this row. */
+  range: Omit<RangeReading, 'glyphs'>;
 }
 
 export interface Extraction {
@@ -47,12 +49,15 @@ export async function extractTable(image: Gray, ocr: Ocr, cfg: PipelineConfig): 
   if (detection.found) detection = await refineDetection(image, detection, ocr, cfg);
   const locations = detection.found ? locateCells(detection, cfg) : [];
 
+  const rangeLocations = detection.found ? locateRanges(detection, cfg) : [];
+  const noRange = { low: null, high: null, doubtful: true, image: null };
+
   const cells: CellResult[] = [];
   const samples: GlyphSample[] = [];
   for (const param of PARAMS) {
     const location = locations.find((l) => l.param === param);
     if (!location) {
-      cells.push({ param, value: null, rawText: '', confidence: 0, issues: ['not-found'], image: null });
+      cells.push({ param, value: null, rawText: '', confidence: 0, issues: ['not-found'], image: null, range: { ...noRange } });
       continue;
     }
     const { glyphs, ...reading } = await readCell(image, location, ocr, cfg);
@@ -61,10 +66,21 @@ export async function extractTable(image: Gray, ocr: Ocr, cfg: PipelineConfig): 
     const issues: Issue[] = [...reading.issues];
     if (location.rowInferred) issues.push('row-inferred');
     if (location.columnInferred) issues.push('column-inferred');
-    cells.push({ param, ...reading, issues });
+    const rangeLocation = rangeLocations.find((l) => l.param === param);
+    const { glyphs: rangeGlyphs = [], ...range } = rangeLocation
+      ? await readRange(image, rangeLocation, ocr, cfg) : { ...noRange, glyphs: [] };
+    for (const limit of rangeGlyphs) {
+      const limitDigits = limit.text.replace(',', '');
+      limit.glyphs.forEach((glyph, i) =>
+        samples.push({ cell: PARAMS.length + cells.length, digit: limitDigits[i]!, glyph }));
+    }
+    cells.push({ param, ...reading, issues, range });
   }
 
-  for (const index of findOddGlyphs(samples, cfg.glyphs)) cells[index]!.issues.push('odd-digit');
+  for (const index of findOddGlyphs(samples, cfg.glyphs)) {
+    if (index < PARAMS.length) cells[index]!.issues.push('odd-digit');
+    else cells[index - PARAMS.length]!.range.doubtful = true;
+  }
 
   const values = Object.fromEntries(cells.map((c) => [c.param, c.value]));
   const checks = checkFormulas(values, cfg.validate.relativeTolerance);

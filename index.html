@@ -77,12 +77,11 @@
         <p class="note" data-i18n="disclaimer"></p>
       </section>
       <section id="view-saved" hidden>
-        <h2 id="saved-title" tabindex="-1"></h2>
-        <dl id="saved-values" class="rows"></dl>
-        <p class="note" data-i18n="disclaimer"></p>
+        <p id="saved-message" class="saved-message" role="status" hidden></p>
+        <div id="summary"></div>
         <div class="bar">
-          <button id="back" data-i18n="back"></button>
           <button id="delete" data-i18n="delete"></button>
+          <button id="done" class="primary" data-i18n="done"></button>
         </div>
         <dialog id="delete-dialog" aria-labelledby="delete-question">
           <form method="dialog">

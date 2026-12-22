@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => ({
       },
       workbox: {
         // Everything, including Tesseract's worker, cores and language file.
-        globPatterns: ['**/*.{html,js,css,svg,png,gz}'],
+        globPatterns: ['**/*.{html,js,css,svg,png,gz,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         cleanupOutdatedCaches: true,
       },

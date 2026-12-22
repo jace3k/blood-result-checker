@@ -1,3 +1,4 @@
+import '@fontsource-variable/bricolage-grotesque/wght.css';
 import { registerSW } from 'virtual:pwa-register';
 import type { CellResult } from '../pipeline/extract.ts';
 import { Engine } from './engine.ts';
@@ -6,6 +7,7 @@ import { Review } from './review.ts';
 import { isoDate } from './review-logic.ts';
 import { openCamera, scan, type ScanStatus } from './scanner.ts';
 import { deleteResult, listResults, saveResult, type SavedResult } from './store.ts';
+import { renderSummary } from './summary.ts';
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 
@@ -23,6 +25,7 @@ let message: TextKey | null = null;
 let formError: TextKey | null = null;
 let results: SavedResult[] = [];
 let opened: SavedResult | null = null;
+let justSaved = false;
 let status: ScanStatus | 'loading' = 'loading';
 let scanning: AbortController | null = null;
 
@@ -51,16 +54,10 @@ function renderTexts(): void {
     return item;
   }));
 
-  $('saved-title').textContent = opened ? t('resultFrom', { date: formatDate(opened.date) }) : '';
-  $('saved-values').replaceChildren(...Object.entries(opened?.values ?? {}).map(([param, value]) => {
-    const row = document.createElement('div');
-    const name = document.createElement('dt');
-    name.textContent = param;
-    const number = document.createElement('dd');
-    number.textContent = value;
-    row.append(name, number);
-    return row;
-  }));
+  $('saved-message').hidden = !justSaved;
+  $('saved-message').textContent = justSaved ? t('saved') : '';
+  if (opened) renderSummary($('summary'), opened);
+  else $('summary').replaceChildren();
 }
 
 async function goHome(news: TextKey | null = null): Promise<void> {
@@ -92,22 +89,23 @@ function showResult(cells: CellResult[]): void {
 
 async function confirmAndSave(): Promise<void> {
   const date = $<HTMLInputElement>('test-date');
-  const values = review.confirm();
+  const confirmed = review.confirm();
   formError = null;
-  if (values) {
-    if (Object.keys(values).length === 0) formError = 'nothingToSave';
+  if (confirmed) {
+    if (Object.keys(confirmed.values).length === 0) formError = 'nothingToSave';
     else if (!date.value) {
       formError = 'dateMissing';
       date.focus();
     }
   }
   renderTexts();
-  if (!values || formError) return;
+  if (!confirmed || formError) return;
   const button = $<HTMLButtonElement>('save');
   button.disabled = true;
   try {
-    await saveResult({ date: date.value, savedAt: new Date().toISOString(), values });
-    await goHome('saved');
+    const saved = await saveResult({ date: date.value, savedAt: new Date().toISOString(), ...confirmed });
+    review.clear();
+    openSaved(saved, true);
   } catch (error) {
     console.error(error);
     formError = 'saveFailed';
@@ -117,12 +115,15 @@ async function confirmAndSave(): Promise<void> {
   }
 }
 
-function openSaved(result: SavedResult): void {
+function openSaved(result: SavedResult, isNew = false): void {
   opened = result;
+  justSaved = isNew;
+  // The cells flow in once, on arrival; not again when the language changes.
+  $('summary').className = 'arriving';
   renderTexts();
   show('saved');
   scrollTo(0, 0);
-  $('saved-title').focus();
+  $('summary-title').focus({ preventScroll: true });
 }
 
 function setStatus(next: typeof status): void {
@@ -216,6 +217,7 @@ void goHome();
 
 language.addEventListener('change', () => {
   setLanguage(language.value as Language);
+  $('summary').className = '';
   renderTexts();
 });
 $('start').addEventListener('click', () => void startScan());
@@ -225,7 +227,7 @@ $('result-form').addEventListener('submit', (event) => {
   event.preventDefault();
   void confirmAndSave();
 });
-$('back').addEventListener('click', () => void goHome());
+$('done').addEventListener('click', () => void goHome());
 const deleteDialog = $<HTMLDialogElement>('delete-dialog');
 $('delete').addEventListener('click', () => {
   deleteDialog.returnValue = '';

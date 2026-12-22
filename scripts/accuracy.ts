@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util';
 import sharp from 'sharp';
 import type { CellResult } from '../src/pipeline/extract.ts';
 import { PARAMS, type Param } from '../src/pipeline/params.ts';
+import { parseRange } from '../src/pipeline/range.ts';
 import type { ExtractResult } from './lib/extract-worker.ts';
 import { runPool } from './lib/pool.ts';
 
@@ -35,7 +36,9 @@ const { values: args, positionals } = parseArgs({
   },
 });
 
-type Expected = Record<string, Partial<Record<Param, string | null>>>;
+type Printed = Partial<Record<Param, string | null>>;
+/** `ranges` is optional and written as "4,0-10,0". */
+type Expected = Record<string, Printed & { ranges?: Printed }>;
 
 type Outcome =
   | 'correct'
@@ -59,8 +62,13 @@ function judge(cell: CellResult, expected: string | null): Outcome {
 
 /** Checks expected.json by hand-written-file standards: typos are likely. */
 function checkExpected(expected: Expected, folder: string): void {
-  for (const [file, values] of Object.entries(expected)) {
+  for (const [file, { ranges, ...values }] of Object.entries(expected)) {
     if (!existsSync(path.join(folder, file))) throw new Error(`expected.json lists ${file}, which does not exist.`);
+    for (const [param, value] of Object.entries(ranges ?? {})) {
+      if (!PARAMS.includes(param as Param) || (value !== null && !parseRange(value))) {
+        throw new Error(`${file}: range of ${param} must look like "4,0-10,0" or "0", or be null.`);
+      }
+    }
     for (const [param, value] of Object.entries(values)) {
       if (!PARAMS.includes(param as Param)) throw new Error(`${file}: unknown parameter "${param}".`);
       if (value !== null && !/^\d+(,\d+)?$/.test(value)) {
@@ -107,6 +115,7 @@ async function evaluate(folder: string): Promise<void> {
   const listed = rows.filter((r) => r.outcome !== 'correct' && (args.verbose || r.outcome !== 'correct-flagged'));
   printSummary(rows, files, results, real);
   printErrors(listed);
+  printRanges(files, results, expected);
   if (args.debug) await saveCrops(listed, path.join(ROOT, '.debug', path.basename(folder)));
   if (!real) {
     console.log('\nNote: synthetic images do not prove real-world accuracy. They only show that');
@@ -138,6 +147,28 @@ function printSummary(
     const group = rows.filter((r) => groupOf(r.file) === g);
     console.log(g.padEnd(width) + OUTCOMES.map((o) => String(count(group, o)).padStart(17)).join(''));
   }
+}
+
+function printRanges(files: string[], results: Map<string, ExtractResult>, expected: Expected): void {
+  const lines: string[] = [];
+  const count = { right: 0, flagged: 0, silent: 0, unneeded: 0 };
+  for (const file of files) {
+    for (const { param, range } of results.get(file)!.extraction.cells) {
+      const want = expected[file]!.ranges?.[param];
+      if (!want) continue;
+      const right = parseRange(want)!.join() === `${range.low},${range.high}`;
+      if (right) count.right++;
+      if (right && range.doubtful) count.unneeded++;
+      if (right) continue;
+      count[range.doubtful ? 'flagged' : 'silent']++;
+      lines.push(`  ${range.doubtful ? 'flagged' : 'SILENT'}  ${file} ${param}: expected ${want}, got ${range.low ?? '?'}-${range.high ?? '?'}`);
+    }
+  }
+  const total = count.right + count.flagged + count.silent;
+  if (total === 0) return;
+  console.log(`\nReference ranges: ${count.right} of ${total} correct (${((100 * count.right) / total).toFixed(1)}%),`
+    + ` ${count.unneeded} of them flagged; wrong and flagged: ${count.flagged}; WRONG-SILENT: ${count.silent}`);
+  for (const line of lines) console.log(line);
 }
 
 function printErrors(rows: Row[]): void {

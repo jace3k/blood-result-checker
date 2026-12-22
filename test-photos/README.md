@@ -26,7 +26,8 @@ Create `test-photos/expected.json`, with one entry per photo:
     "WBC": "6,42",
     "RBC": "4,85",
     "HGB": "14,1",
-    "NRBC#": null
+    "NRBC#": null,
+    "ranges": { "WBC": "4,0-10,0", "HCT": "40-52", "NRBC%": "0" }
   }
 }
 ```
@@ -36,6 +37,7 @@ Create `test-photos/expected.json`, with one entry per photo:
   not `"4,8"`).
 - `null` means the report does not contain this parameter.
 - A parameter you leave out is not checked.
+- `ranges` (optional) holds the reference ranges, without spaces.
 - Names: `WBC` `RBC` `HGB` `HCT` `MCV` `MCH` `MCHC` `RDW-CV` `RDW-SD` `NRBC#`
   `NRBC%` `PLT` `PCT` `MPV` `PDW` `P-LCC` `P-LCR`
 

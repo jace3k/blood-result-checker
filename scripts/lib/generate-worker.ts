@@ -3,10 +3,10 @@ import sharp from 'sharp';
 import { fromRgba } from '../../src/pipeline/image.ts';
 import { takePhoto, VARIANTS } from './photo.ts';
 import { serve } from './pool.ts';
-import { createRng, makeValues, renderSvg, type Values } from './report.ts';
+import { createRng, makeValues, RANGES, renderSvg, type Values } from './report.ts';
 
 export interface GenerateTask { seed: number; report: number; variant: number; out: string }
-export interface GenerateResult { name: string; values: Values }
+export interface GenerateResult { name: string; values: Values & { ranges: Values } }
 
 serve<GenerateTask, GenerateResult>(async ({ seed, report, variant, out }) => {
   // The page depends on the report only, the photo on report and variant.
@@ -20,5 +20,5 @@ serve<GenerateTask, GenerateResult>(async ({ seed, report, variant, out }) => {
   const { image, quality } = takePhoto(page, VARIANTS[variant]!, photoRng);
   await sharp(image.data, { raw: { width: image.width, height: image.height, channels: 1 } })
     .jpeg({ quality }).toFile(path.join(out, name));
-  return { name, values };
+  return { name, values: { ...values, ranges: RANGES } };
 });

@@ -1,7 +1,8 @@
 import type { PipelineConfig } from '../pipeline/config.ts';
 import type { CellResult, Issue } from '../pipeline/extract.ts';
 import type { Param } from '../pipeline/params.ts';
-import { checkFormulas, isValidFormat } from '../pipeline/validate.ts';
+import type { Ranges } from '../insights/assess.ts';
+import { checkFormulas, isValidFormat, parseValue } from '../pipeline/validate.ts';
 
 export type Inputs = Partial<Record<Param, string>>;
 
@@ -38,6 +39,27 @@ export function confirmedValues(cells: CellResult[], inputs: Inputs): Inputs {
   return Object.fromEntries(cells
     .map((c) => [c.param, cleanInput(inputs[c.param] ?? '')] as const)
     .filter(([, value]) => value !== ''));
+}
+
+export type RangeInput = [low: string, high: string];
+export type RangeState = 'ok' | 'doubtful' | 'missing' | 'invalid';
+
+export function rangeState(cell: CellResult, input: RangeInput): RangeState {
+  const [low, high] = input.map(cleanInput) as RangeInput;
+  if (low === '' && high === '') return 'missing';
+  if (!isValidFormat(low) || !isValidFormat(high)) return 'invalid';
+  const [from, to] = [parseValue(low), parseValue(high)];
+  // Equal limits make sense only for "0": none expected.
+  if (from > to || (from === to && to !== 0)) return 'invalid';
+  const untouched = low === cell.range.low && high === cell.range.high;
+  return untouched && cell.range.doubtful ? 'doubtful' : 'ok';
+}
+
+/** Ranges of the values that are saved. */
+export function confirmedRanges(values: Inputs, ranges: Partial<Record<Param, RangeInput>>): Ranges {
+  return Object.fromEntries((Object.keys(values) as Param[])
+    .map((p) => [p, (ranges[p] ?? ['', '']).map(cleanInput) as RangeInput] as const)
+    .filter(([, [low]]) => low !== ''));
 }
 
 /** Local calendar date as YYYY-MM-DD. */

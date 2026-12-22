@@ -74,6 +74,11 @@ const UNITS: Record<Param, [unit: string, reference: string]> = {
   'P-LCR': ['%', '13,0 - 43,0'],
 };
 
+/** Printed ranges the way the pipeline reports them, without spaces. */
+export const RANGES = Object.fromEntries(
+  PARAMS.map((p) => [p, UNITS[p][1].replaceAll(' ', '')]),
+) as Record<Param, string>;
+
 export const PAGE = { width: 2100, height: 2970 };
 
 const FONTS = ['DejaVu Sans Mono', 'Ubuntu Mono', 'Ubuntu Sans Mono'] as const;

@@ -1,6 +1,6 @@
 import type { PipelineConfig } from './config.ts';
 import {
-  localSpacing, median, midY, predictRowY, rowSpacing, type Detection, type NameHit,
+  localSpacing, median, midY, predictRowY, rowSpacing, type Detection, type Header, type NameHit,
 } from './detect.ts';
 import { apply, type Point } from './image.ts';
 import { PARAMS, type Param } from './params.ts';
@@ -25,13 +25,31 @@ export interface CellLocation {
 interface Offset { index: number; dx: number; dy: number }
 
 export function locateCells(det: Detection, cfg: PipelineConfig): CellLocation[] {
+  const { wynik, jednostki } = det.headers;
   const rows = completeRows(det.names, cfg);
-  const start = startOffset(det, rows);
+  const start = startOffset(det, rows, wynik, 0);
   if (!start) return [];
-  const offsets = traceColumn(det, rows, start.offset, cfg);
-  const headerWidth = det.headers.wynik && det.headers.jednostki
-    ? det.headers.jednostki.left - det.headers.wynik.left : undefined;
+  const headerWidth = wynik && jednostki ? jednostki.left - wynik.left : undefined;
+  // The unit column moves with the value column under perspective.
+  return followColumn(det, rows, start, cfg, (dx, th) =>
+    (headerWidth ? (headerWidth * (dx / start.offset.dx)) / th - 0.4 : cfg.cell.defaultWidth));
+}
 
+/** Where the reference ranges are printed. Rows without one may be included. */
+export function locateRanges(det: Detection, cfg: PipelineConfig): CellLocation[] {
+  const { reference, jednostki } = det.headers;
+  const rows = completeRows(det.names, cfg);
+  // Without its header, the column is the first one of numbers after the units.
+  if (!reference && !jednostki) return [];
+  const start = startOffset(det, rows, reference, jednostki ? jednostki.right - rows[0]!.row.x : 0);
+  return start ? followColumn(det, rows, start, cfg, () => cfg.range.width) : [];
+}
+
+function followColumn(
+  det: Detection, rows: { row: NameHit; inferred: boolean }[], start: { offset: Offset; inferred: boolean },
+  cfg: PipelineConfig, widthOf: (dx: number, textHeight: number) => number,
+): CellLocation[] {
+  const offsets = traceColumn(det, rows, start.offset, cfg);
   return rows.map(({ row, inferred }) => {
     const o = offsetAt(offsets, row.index) ?? { ...start.offset, index: row.index };
     // Neighbouring names give a steadier text height than a single word.
@@ -41,14 +59,12 @@ export function locateCells(det: Detection, cfg: PipelineConfig): CellLocation[]
     const value = apply(det.toImage, { x: row.x + o.dx, y: row.y + o.dy });
     const distance = Math.hypot(value.x - name.x, value.y - name.y);
     const scale = Math.hypot(det.toImage.a, det.toImage.d);
-    // The unit column moves with the value column under perspective.
-    const width = headerWidth ? (headerWidth * (o.dx / start.offset.dx)) / th - 0.4 : cfg.cell.defaultWidth;
     return {
       param: PARAMS[row.index]!,
       origin: value,
       along: { x: (value.x - name.x) / distance, y: (value.y - name.y) / distance },
       textHeight: th * scale,
-      width,
+      width: widthOf(o.dx, th),
       rowInferred: inferred,
       columnInferred: start.inferred,
     };
@@ -85,15 +101,16 @@ const isNumber = (text: string): boolean => {
   return digits > 0 && digits + (text.match(/[.,]/g)?.length ?? 0) >= text.length * 0.6;
 };
 
+/** Offset of a column at its header, or judged by its numbers without one. */
 function startOffset(
-  det: Detection, rows: { row: NameHit }[],
+  det: Detection, rows: { row: NameHit }[], header: Header | undefined, minDx: number,
 ): { offset: Offset; inferred: boolean } | undefined {
-  const { wynik, parametr } = det.headers;
-  if (wynik) {
+  const { parametr } = det.headers;
+  if (header) {
     const names = rows.map((r) => r.row);
-    const x = parametr?.left ?? edgeX(names, wynik.y);
+    const x = parametr?.left ?? edgeX(names, header.y);
     return {
-      offset: { index: -1, dx: wynik.left - x, dy: parametr ? wynik.y - parametr.y : 0 },
+      offset: { index: -1, dx: header.left - x, dy: parametr ? header.y - parametr.y : 0 },
       inferred: false,
     };
   }
@@ -101,7 +118,7 @@ function startOffset(
   const nearest: Offset[] = [];
   for (const { row } of rows) {
     const word = det.words
-      .filter((w) => isNumber(w.text) && Math.abs(midY(w) - row.y) < 0.6 * row.height && w.x0 > row.x + 2 * row.height)
+      .filter((w) => isNumber(w.text) && Math.abs(midY(w) - row.y) < 0.6 * row.height && w.x0 > row.x + Math.max(minDx, 2 * row.height))
       .sort((a, b) => a.x0 - b.x0)[0];
     if (word) nearest.push({ index: row.index, dx: word.x0 - row.x, dy: midY(word) - row.y });
   }

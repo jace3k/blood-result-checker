@@ -20,7 +20,8 @@ import { preview } from 'vite';
 const { values: args } = parseArgs({ options: { screenshots: { type: 'string' }, url: { type: 'string' } } });
 const root = path.join(import.meta.dirname, '..');
 const photo = path.join(root, 'test-synthetic/r02-perspective.jpg');
-const expected = JSON.parse(await readFile(path.join(root, 'test-synthetic/expected.json'), 'utf8'))['r02-perspective.jpg'];
+const { ranges: printedRanges, ...expected } = JSON.parse(
+  await readFile(path.join(root, 'test-synthetic/expected.json'), 'utf8'))['r02-perspective.jpg'];
 
 async function findChromium(): Promise<string> {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
@@ -53,6 +54,21 @@ async function writeCameraClip(file: string): Promise<void> {
 async function readCells(page: Page): Promise<Record<string, string>> {
   return Object.fromEntries(await page.locator('#cells li').evaluateAll((items) =>
     items.map((li) => [li.querySelector('.name')!.textContent!, li.querySelector('input')!.value])));
+}
+
+/** Types the printed ranges in, like a user who compares them with the report. */
+async function correctRanges(page: Page): Promise<number> {
+  let corrected = 0;
+  for (const item of await page.locator('#cells li').all()) {
+    const limits = (printedRanges[(await item.locator('.name').textContent())!] as string).split('-');
+    for (const [i, limit] of limits.entries()) {
+      const field = item.locator('.range input').nth(i);
+      if (await field.inputValue() === limit) continue;
+      await field.fill(limit);
+      corrected++;
+    }
+  }
+  return corrected;
 }
 
 const shot = async (page: Page, name: string) => {
@@ -164,17 +180,30 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.selectOption('#language', 'pl');
+  // A range needs both limits.
+  const low = page.locator('#cells li', { hasText: 'WBC' }).locator('.range input').first();
+  await low.fill('');
+  await page.locator('#save').click();
+  assert.equal(await low.getAttribute('aria-invalid'), 'true');
+  console.log(`ok  ranges: ${await correctRanges(page)} of 34 limits had to be corrected`);
   await field('HGB').fill('13.2');
   await field('PCT').fill('');
   await page.locator('#test-date').fill('2026-01-05');
   assert.deepEqual(await stored(), []);
   await page.locator('#save').click();
-  await page.locator('#saved button').waitFor();
+  await page.locator('#view-saved').waitFor();
+  assert.equal(await page.locator('#summary-title').evaluate((el) => el === document.activeElement), true);
+  assert.equal(await page.locator('#summary .vessel .cell').count(), 16);
+  assert.equal(await page.locator('#summary .reading').count(), 16);
+  await page.waitForTimeout(1500);
+  await shot(page, 'summary');
   const saved = await stored();
   const { PCT: _, ...rest } = expected;
-  assert.deepEqual(saved.map(({ id: _id, savedAt: _at, ...r }) => r), [{ date: '2026-01-05', values: { ...rest, HGB: '13,2' } }]);
-  assert.deepEqual(Object.keys(saved[0]!).sort(), ['date', 'id', 'savedAt', 'values']);
-  console.log('ok  confirmation: mistakes shown, nothing saved before, only values and dates after');
+  const { PCT: _range, ...ranges } = printedRanges;
+  assert.deepEqual(saved.map(({ id: _id, savedAt: _at, ...r }) => r), [{ date: '2026-01-05', values: { ...rest, HGB: '13,2' },
+    ranges: Object.fromEntries(Object.entries(ranges as Record<string, string>).map(([p, r]) => [p, r.split('-')])) }]);
+  assert.deepEqual(Object.keys(saved[0]!).sort(), ['date', 'id', 'ranges', 'savedAt', 'values']);
+  console.log('ok  confirmation: mistakes shown, nothing saved before, only values, ranges and dates after; summary opens');
 
   // Offline: restart without a network and read a photo again.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -197,8 +226,9 @@ try {
 
   // Saved results can be opened and deleted, after a question.
   await page.locator('#saved button').click();
-  assert.equal(await page.locator('#saved-values dd').count(), 16);
-  await shot(page, 'saved');
+  await page.locator('#summary .hero').waitFor();
+  assert.equal(await page.locator('#saved-message').isVisible(), false);
+  assert.equal(await page.locator('#summary .reading').count(), 16);
   await page.locator('#delete').click();
   await page.locator('#delete-dialog button[value=cancel]').click();
   assert.equal((await stored()).length, 1);
@@ -207,6 +237,56 @@ try {
   await page.locator('#no-results').waitFor();
   assert.deepEqual(await stored(), []);
   console.log('ok  saved results: opened, deleted only after confirming');
+
+  // Summaries of other results: written straight to storage, then opened.
+  const add = (result: object) => page.evaluate((r) => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('blood-results');
+    request.onsuccess = () => {
+      const tx = request.result.transaction('results', 'readwrite');
+      tx.objectStore('results').add(r);
+      tx.oncomplete = () => { request.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }), { date: '2026-02-01', savedAt: '2026-02-01T10:00:00.000Z', ...result });
+  const healthy = { WBC: '6,20', RBC: '4,90', HGB: '14,8', HCT: '44,0', MCV: '89,8', MCH: '30,2', MCHC: '33,6', 'RDW-CV': '13,0',
+    'RDW-SD': '42,0', 'NRBC#': '0,00', 'NRBC%': '0,0', PLT: '250', PCT: '0,25', MPV: '10,2', PDW: '12,0', 'P-LCC': '60', 'P-LCR': '25,0' };
+  const limits = Object.fromEntries(Object.entries(printedRanges as Record<string, string>).map(([p, r]) => [p, r.split('-')]));
+  const cases: [name: string, verdict: string, result: object][] = [
+    ['ok', 'ok', { values: healthy, ranges: limits }],
+    ['minor', 'minor', { values: { ...healthy, MPV: '13,4' }, ranges: limits }],
+    ['doctor', 'doctor', { values: { ...healthy, HGB: '10,9', HCT: '34,1', MCV: '72,0', MCH: '23,0', PLT: '431' }, ranges: limits }],
+    ['urgent', 'urgent', { values: { ...healthy, PLT: '38', WBC: '3,1' }, ranges: limits }],
+    ['old', 'unknown', { values: healthy }],
+  ];
+  for (const [name, verdict, result] of cases) {
+    await add(result);
+    await page.reload();
+    await page.locator('#saved button').click();
+    await page.locator(`#summary .hero.${verdict}`).waitFor();
+    await page.waitForTimeout(1500);
+    for (const language of ['en', 'pl']) {
+      await page.selectOption('#language', language);
+      await page.setViewportSize({ width: 320, height: 700 });
+      await page.locator('#summary details').evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, `${name}, ${language}: page is too wide`);
+      await page.locator('#summary details').evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = false; }));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, `summary-${name}-${language}`);
+    }
+    await page.locator('#delete').click();
+    await page.locator('#delete-dialog button[value=delete]').click();
+    await page.locator('#no-results').waitFor();
+  }
+  console.log('ok  summary: right verdict for five kinds of results, fits 320 px, old results still open');
+
+  // Several low counts, none of them urgent: the extra advice appears.
+  await add({ values: { ...healthy, HGB: '11,0', PLT: '140' }, ranges: limits });
+  await page.reload();
+  await page.locator('#saved button').click();
+  await page.locator('#summary > .message').waitFor();
+  await page.locator('#delete').click();
+  await page.locator('#delete-dialog button[value=delete]').click();
+  await page.locator('#no-results').waitFor();
 
   // Cancelling releases the camera.
   await page.locator('#start').click();

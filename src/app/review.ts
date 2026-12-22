@@ -1,9 +1,11 @@
+import type { Ranges } from '../insights/assess.ts';
 import { config } from '../pipeline/config.ts';
 import type { CellResult } from '../pipeline/extract.ts';
 import type { Gray } from '../pipeline/image.ts';
-import type { Param } from '../pipeline/params.ts';
 import { issueKeys, t } from './i18n.ts';
-import { confirmedValues, isAcceptable, reviewIssues, type Inputs } from './review-logic.ts';
+import {
+  confirmedRanges, confirmedValues, isAcceptable, rangeState, reviewIssues, type Inputs, type RangeInput,
+} from './review-logic.ts';
 
 function toCanvas(image: Gray): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
@@ -16,7 +18,17 @@ function toCanvas(image: Gray): HTMLCanvasElement {
   return canvas;
 }
 
-interface Row { param: Param; item: HTMLElement; input: HTMLInputElement; error: HTMLElement; why: HTMLElement }
+interface Row {
+  cell: CellResult;
+  item: HTMLElement;
+  input: HTMLInputElement;
+  limits: [HTMLInputElement, HTMLInputElement];
+  rangeLabel: HTMLElement;
+  error: HTMLElement;
+  why: HTMLElement;
+}
+
+const rangeOf = (row: Row): RangeInput => [row.limits[0].value, row.limits[1].value];
 
 /** The editable list on the confirmation screen. */
 export class Review {
@@ -46,36 +58,53 @@ export class Review {
   update(): void {
     const issues = reviewIssues(this.cells, this.inputs(), config.validate);
     let open = 0;
-    for (const { param, item, error, why } of this.rows) {
-      const found = issues.get(param)!;
-      if (found.length > 0) open++;
-      item.classList.toggle('flagged', found.length > 0);
-      why.textContent = [...new Set(found.map((i) => t(issueKeys[i])))].join('; ');
-      error.textContent = t('invalidValue');
+    for (const row of this.rows) {
+      const { cell, item, input, limits, rangeLabel, why } = row;
+      const notes = issues.get(cell.param)!.map((i) => t(issueKeys[i]));
+      const range = rangeState(cell, rangeOf(row));
+      if (range === 'doubtful') notes.push(t('rangeDoubtful'));
+      if (range === 'missing' && input.value.trim() !== '') notes.push(t('rangeMissing'));
+      if (notes.length > 0) open++;
+      item.classList.toggle('flagged', notes.length > 0);
+      why.textContent = [...new Set(notes)].join('; ');
+      rangeLabel.textContent = t('range');
+      limits[0].setAttribute('aria-label', t('rangeLow', { param: cell.param }));
+      limits[1].setAttribute('aria-label', t('rangeHigh', { param: cell.param }));
+      if (!row.error.hidden) this.validate(row);
     }
     this.summary.textContent = open === 0 ? t('summaryOk') : t('summaryCheck', { n: open });
   }
 
-  /** The values to save, or null after pointing the user to a mistake. */
-  confirm(): Inputs | null {
-    for (const row of this.rows) this.validate(row);
-    const wrong = this.rows.find((r) => !isAcceptable(r.input.value));
+  /** What to save, or null after pointing the user to a mistake. */
+  confirm(): { values: Inputs; ranges: Ranges } | null {
+    const wrong = this.rows.map((row) => this.validate(row)).find((field) => field !== null);
     if (wrong) {
-      wrong.input.focus();
+      wrong.focus();
       return null;
     }
-    return confirmedValues(this.cells, this.inputs());
+    const values = confirmedValues(this.cells, this.inputs());
+    const ranges = Object.fromEntries(this.rows.map((r) => [r.cell.param, rangeOf(r)]));
+    return { values, ranges: confirmedRanges(values, ranges) };
   }
 
   private inputs(): Inputs {
-    return Object.fromEntries(this.rows.map((r) => [r.param, r.input.value]));
+    return Object.fromEntries(this.rows.map((r) => [r.cell.param, r.input.value]));
   }
 
-  private validate({ input, error, why }: Row): void {
-    const ok = isAcceptable(input.value);
-    input.setAttribute('aria-invalid', String(!ok));
-    input.setAttribute('aria-describedby', ok ? why.id : `${error.id} ${why.id}`);
-    error.hidden = ok;
+  /** Shows or clears the error of a row. Returns the field to correct. */
+  private validate(row: Row): HTMLInputElement | null {
+    const { cell, input, limits, error, why } = row;
+    const valueOk = isAcceptable(input.value);
+    const rangeOk = rangeState(cell, rangeOf(row)) !== 'invalid';
+    const mark = (field: HTMLInputElement, ok: boolean) => {
+      field.setAttribute('aria-invalid', String(!ok));
+      field.setAttribute('aria-describedby', ok ? why.id : `${error.id} ${why.id}`);
+    };
+    mark(input, valueOk);
+    for (const limit of limits) mark(limit, rangeOk);
+    error.hidden = valueOk && rangeOk;
+    error.textContent = valueOk ? t('rangeInvalid') : t('invalidValue');
+    return valueOk ? (rangeOk ? null : limits[0]) : input;
   }
 
   private createRow(cell: CellResult): Row {
@@ -94,16 +123,30 @@ export class Review {
     Object.assign(error, { id: `${id}-error`, className: 'error', hidden: true });
     const why = document.createElement('span');
     Object.assign(why, { id: `${id}-why`, className: 'why' });
-    item.append(label, picture, input, error, why);
 
-    const row: Row = { param: cell.param, item, input, error, why };
+    const rangeLabel = document.createElement('span');
+    const rangePicture = document.createElement('span');
+    rangePicture.className = 'picture';
+    if (cell.range.image) rangePicture.append(toCanvas(cell.range.image));
+    const limits = [cell.range.low, cell.range.high].map((value) => {
+      const field = document.createElement('input');
+      return Object.assign(field, { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: value ?? '' });
+    }) as [HTMLInputElement, HTMLInputElement];
+    const range = document.createElement('div');
+    range.className = 'range';
+    range.append(rangeLabel, rangePicture, limits[0], '–', limits[1]);
+    item.append(label, picture, input, range, error, why);
+
+    const row: Row = { cell, item, input, limits, rangeLabel, error, why };
     this.validate(row);
     // Report a mistake when the user leaves the field, clear it while typing.
-    input.addEventListener('input', () => {
-      if (input.getAttribute('aria-invalid') === 'true') this.validate(row);
-      this.update();
-    });
-    input.addEventListener('blur', () => this.validate(row));
+    // Moving between the two limits is not leaving: one is still empty then.
+    for (const field of [input, ...limits]) {
+      field.addEventListener('input', () => this.update());
+      field.addEventListener('blur', (event) => {
+        if (!limits.includes(event.relatedTarget as HTMLInputElement)) this.validate(row);
+      });
+    }
     return row;
   }
 }

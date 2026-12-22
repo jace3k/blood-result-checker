@@ -1,6 +1,7 @@
+import type { Ranges } from '../insights/assess.ts';
 import type { Param } from '../pipeline/params.ts';
 
-/** Everything that is ever stored: confirmed values and dates, no images. */
+/** Everything that is ever stored: confirmed numbers and dates, no images. */
 export interface SavedResult {
   id: number;
   /** Date of the test, YYYY-MM-DD, as entered by the user. */
@@ -9,6 +10,8 @@ export interface SavedResult {
   savedAt: string;
   /** As printed, with a decimal comma. Empty fields are left out. */
   values: Partial<Record<Param, string>>;
+  /** The lab's ranges. Missing in results saved by the first version. */
+  ranges?: Ranges;
 }
 
 const STORE = 'results';
@@ -37,10 +40,11 @@ async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) 
   }
 }
 
-export async function saveResult(result: Omit<SavedResult, 'id'>): Promise<void> {
-  await run('readwrite', (store) => store.add(result));
+export async function saveResult(result: Omit<SavedResult, 'id'>): Promise<SavedResult> {
+  const id = await run('readwrite', (store) => store.add(result));
   // Ask the browser not to clear the data when storage runs low.
   await navigator.storage?.persist?.().catch(() => false);
+  return { ...result, id: Number(id) };
 }
 
 /** Newest test first. */

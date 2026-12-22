@@ -19,7 +19,7 @@ export interface Detection {
   /** At least `minNames` names share a common left edge. */
   found: boolean;
   names: NameHit[];
-  headers: { parametr?: Header; wynik?: Header; jednostki?: Header };
+  headers: { parametr?: Header; wynik?: Header; jednostki?: Header; reference?: Header };
   words: Word[];
   /** Median text height, px in the detection frame. */
   textHeight: number;
@@ -71,9 +71,10 @@ export async function refineDetection(
   const firstIndex = Math.min(...first.names.map((n) => n.index));
   const lastIndex = Math.max(...first.names.map((n) => n.index));
   const left = Math.max(0, Math.min(...xs) - 3 * th);
-  const { jednostki, wynik } = first.headers;
-  const right = Math.min(first.width, jednostki ? jednostki.right + 6 * th
-    : wynik ? wynik.right + 20 * th : first.width);
+  // Ranges are wider than their header's first word, hence the generous margins.
+  const { reference, jednostki, wynik } = first.headers;
+  const right = Math.min(first.width, reference ? reference.left + 18 * th
+    : jednostki ? jednostki.right + 24 * th : wynik ? wynik.right + 38 * th : first.width);
   const top = Math.max(0, Math.min(...ys) - (firstIndex + 4) * spacing);
   const bottom = Math.min(first.height, Math.max(...ys) + (PARAMS.length - lastIndex + 1) * spacing);
 
@@ -255,5 +256,5 @@ function findHeaders(
       && w.x0 > edgeAt(midY(w)) - 3 * first.height)
     .sort((a, b) => b.sim - a.sim)
     .map(({ w }) => ({ left: w.x0, right: w.x1, y: midY(w) }))[0];
-  return { parametr: find('PARAMETR'), wynik: find('WYNIK'), jednostki: find('JEDNOSTKI') };
+  return { parametr: find('PARAMETR'), wynik: find('WYNIK'), jednostki: find('JEDNOSTKI'), reference: find('WARTOSCI') };
 }

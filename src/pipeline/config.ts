@@ -90,6 +90,14 @@ export interface PipelineConfig {
     /** Readings below this Tesseract confidence (0-100) are flagged. */
     minConfidence: number;
   };
+  range: {
+    /** Column width, th. */
+    width: number;
+    /** Empty space that may surround the dash, th. */
+    wordGap: number;
+    /** Limits further than this factor from typical adult ones are flagged. */
+    maxTypicalRatio: number;
+  };
   glyphs: {
     /** A digit is odd if another digit's shape fits better by this much. */
     margin: number;
@@ -135,6 +143,7 @@ export const config: PipelineConfig = {
     minContrast: 40,
     minConfidence: 60,
   },
+  range: { width: 14, wordGap: 1.9, maxTypicalRatio: 1.6 },
   glyphs: { margin: 0, unknownDigit: 0.9 },
   validate: { relativeTolerance: 0.005 },
 };

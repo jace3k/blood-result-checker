@@ -21,6 +21,7 @@
     "icons": "node scripts/make-icons.ts"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
