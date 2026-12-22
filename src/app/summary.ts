@@ -1,6 +1,8 @@
 import { assess, isUrgent, type Assessment, type Finding, type Group, type Reading } from '../insights/assess.ts';
+import { details } from '../insights/details.ts';
 import { insightTexts } from '../insights/texts.ts';
 import type { Param } from '../pipeline/params.ts';
+import { parseValue } from '../pipeline/validate.ts';
 import { formatDate, getLanguage, t, type TextKey } from './i18n.ts';
 import type { SavedResult } from './store.ts';
 
@@ -57,13 +59,14 @@ function vessel(readings: Reading[]): SVGElement {
     const x = margin + step * (i + 0.5);
     // Inside, cells keep clear of the walls; outside, clear of the edge.
     const y = isOutside(r) ? (r.level === 'high' ? -1 : 1) * (half + 17) : (0.5 - r.position!) * 2 * (half - 11);
-    picture.append(drawCell(r.param, x, center(x) + y, isOutside(r) ? 'out' : 'in'));
+    picture.append(drawCell(r.param, x, center(x) + y, isOutside(r) ? 'out' : r.near ? 'in near' : 'in'));
   });
   return picture;
 }
 
 function statusOf(r: Reading): string {
   if (r.level === 'unknown') return t('noRange');
+  if (r.near) return t(r.near === 'low' ? 'nearLow' : 'nearHigh');
   if (r.level === 'ok') return t('withinRange');
   // Up to a tenth of the range's width beyond its limit is "just" outside.
   const step = Math.abs(r.position! - (r.level === 'high' ? 1 : 0));
@@ -73,14 +76,41 @@ function statusOf(r: Reading): string {
   return t(step <= 0.1 ? 'justAboveRange' : 'aboveRange');
 }
 
+let panels = 0;
+
+/** A help button and what it opens: the measurement and both of its sides. */
+function explanation(r: Reading): [button: HTMLElement, panel: HTMLElement] {
+  const { about, low, high } = details[getLanguage()][r.param];
+  const panel = el('div', 'explanation', el('p', '', about));
+  panel.id = `explanation-${++panels}`;
+  panel.hidden = true;
+  for (const [side, text, title] of [['low', low, 'sideLow'], ['high', high, 'sideHigh']] as const) {
+    if (text) panel.append(el('h5', r.level === side ? 'yours' : '', t(title)), el('p', '', text.beyond));
+  }
+  const icon = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  icon.append(svg('path', { d: DISC }), svg('path', { d: QUESTION }));
+  const button = el('button', 'explain', icon);
+  button.type = 'button';
+  button.setAttribute('aria-label', t('explain', { param: r.param }));
+  button.setAttribute('aria-controls', panel.id);
+  button.setAttribute('aria-expanded', 'false');
+  button.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    button.setAttribute('aria-expanded', String(!panel.hidden));
+  });
+  return [button, panel];
+}
+
 function row(r: Reading): HTMLElement {
-  const item = el('li', `reading${isOutside(r) ? ' out' : ''}${isUrgent(r) ? ' far' : ''}`);
+  const [button, panel] = explanation(r);
+  const item = el('li', `reading${isOutside(r) ? ' out' : ''}${isUrgent(r) ? ' far' : ''}${r.near ? ' near' : ''}`);
   item.append(
     el('span', 'reading-name', el('b', '', r.param), ` ${insightTexts[getLanguage()].params[r.param]}`),
     el('span', 'reading-value', r.value),
+    button,
   );
   if (r.range) {
-    const track = el('span', 'track');
+    const track = el('span', `track${parseValue(r.range[0])! > 0 ? '' : ' from-zero'}`);
     track.setAttribute('aria-hidden', 'true');
     const dot = el('i');
     dot.style.insetInlineStart = `${Math.min(97, Math.max(3, 25 + r.position! * 50))}%`;
@@ -90,6 +120,8 @@ function row(r: Reading): HTMLElement {
   const range = r.range && (r.range[0] === r.range[1] ? r.range[0] : `${r.range[0]}–${r.range[1]}`);
   item.append(el('span', 'reading-status', statusOf(r)));
   if (range) item.append(el('span', 'reading-range', t('labRange', { range })));
+  if (r.near) item.append(el('p', 'near-text', details[getLanguage()][r.param][r.near]!.near));
+  item.append(panel);
   return item;
 }
 
@@ -105,17 +137,20 @@ function findingBlock(finding: Finding): HTMLElement {
 function groupSection(group: Group): HTMLElement {
   const text = insightTexts[getLanguage()].groups[group.key];
   const outside = group.readings.filter(isOutside);
-  const rest = group.readings.filter((r) => !isOutside(r));
+  const near = group.readings.filter((r) => r.near);
+  const rest = group.readings.filter((r) => !isOutside(r) && !r.near);
   const state = outside.length > 0 ? t('outsideCount', { n: outside.length })
-    : group.state === 'ok' ? t('withinRange') : t('notAllAssessed');
+    : group.state !== 'ok' ? t('notAllAssessed')
+      : near.length > 0 ? `${t('withinRange')}, ${t('nearCount', { n: near.length })}` : t('withinRange');
   const section = el('section', `group ${group.state}`);
   section.append(el('div', 'group-head', el('h3', '', text.name), el('span', 'state', state)), el('p', 'role', text.role));
   if (outside.length > 0) section.append(el('ul', 'readings', ...outside.map(row)));
   section.append(...group.findings.map(findingBlock));
   if (group.state === 'ok') section.append(el('p', '', text.ok), el('p', 'keep', text.keep));
   if (group.state === 'unknown') section.append(el('p', '', t('unknownExplained')));
+  if (near.length > 0) section.append(el('ul', 'readings', ...near.map(row)));
   if (rest.length > 0) {
-    const label = outside.length > 0 ? t('showOthers', { n: rest.length }) : t('showValues', { n: rest.length });
+    const label = outside.length + near.length > 0 ? t('showOthers', { n: rest.length }) : t('showValues', { n: rest.length });
     section.append(el('details', '', el('summary', '', label), el('ul', 'readings', ...rest.map(row))));
   }
   return section;
@@ -127,6 +162,7 @@ const verdictKeys = {
 
 const CHECK = 'M7.5 12.5l3 3 6-6.5';
 const EXCLAMATION = 'M12 7v6M12 16.6v.1';
+const QUESTION = 'M9.2 9.5a2.8 2.8 0 1 1 4.2 2.5c-1 .6-1.4 1-1.4 2M12 17v.1';
 const DISC = 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z';
 /** Shapes differ as well as colours: disc, ring, triangle, octagon. */
 const verdictIcons: Record<Assessment['verdict'], [shape: string, sign: string]> = {
@@ -134,7 +170,7 @@ const verdictIcons: Record<Assessment['verdict'], [shape: string, sign: string]>
   minor: [DISC, CHECK],
   doctor: ['M12 3 22 20.5H2z', 'M12 9.5v5M12 17.4v.1'],
   urgent: ['M8 2h8l6 6v8l-6 6H8l-6-6V8z', EXCLAMATION],
-  unknown: [DISC, 'M9.2 9.5a2.8 2.8 0 1 1 4.2 2.5c-1 .6-1.4 1-1.4 2M12 17v.1'],
+  unknown: [DISC, QUESTION],
 };
 
 /** Contents of one row in the list of saved results. */
@@ -150,8 +186,9 @@ function headline(a: Assessment): [title: string, text: string] {
   const total = a.within + a.outside + a.unknown;
   const count = t('withinCount', { n: a.within, total });
   const missing = a.unknown > 0 && a.verdict !== 'unknown' ? ` ${t('missingRanges', { n: a.unknown })}` : '';
+  const near = a.near > 0 && a.verdict !== 'urgent' ? ` ${t('nearSummary', { n: a.near })}` : '';
   const key = verdictKeys[a.verdict];
-  return [t(key), `${t(`${key}Text`, { count })}${missing}`];
+  return [t(key), `${t(`${key}Text`, { count })}${missing}${near}`];
 }
 
 /** Fills the summary screen for one saved result. */

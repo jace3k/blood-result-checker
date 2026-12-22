@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assess, readingOf, type Ranges, type Values } from '../src/insights/assess.ts';
+import { details } from '../src/insights/details.ts';
 import { insightTexts } from '../src/insights/texts.ts';
 import { PARAMS, type Param } from '../src/pipeline/params.ts';
 import { isTypicalRange, parseRange } from '../src/pipeline/range.ts';
@@ -28,6 +29,27 @@ describe('readingOf', () => {
   });
   it('never judges without a range', () => {
     expect(readingOf('HGB', '3,0', null).level).toBe('unknown');
+  });
+});
+
+describe('close to a limit', () => {
+  it.each<[string, [string, string], 'low' | 'high' | null]>([
+    ['13,0', ['13,0', '17,0'], 'low'], ['13,4', ['13,0', '17,0'], 'low'], ['13,5', ['13,0', '17,0'], null],
+    ['16,5', ['13,0', '17,0'], null], ['16,6', ['13,0', '17,0'], 'high'], ['17,0', ['13,0', '17,0'], 'high'],
+    ['12,9', ['13,0', '17,0'], null], ['17,1', ['13,0', '17,0'], null],
+    ['0,00', ['0', '0'], null], ['0,00', ['0', '0,02'], null], ['0,02', ['0', '0,02'], 'high'],
+  ])('%s in %j: %s', (value, range, near) => expect(readingOf('HGB', value, range).near).toBe(near));
+  it('is counted but still fine', () => {
+    expect(assess({ ...healthy, HGB: '13,2', PLT: '390' }, ranges)).toMatchObject({ verdict: 'ok', within: 17, near: 2 });
+    expect(assess(healthy, {}).near).toBe(0);
+  });
+  it('has a text for each side of every value, in both languages', () => {
+    for (const p of PARAMS) for (const language of ['en', 'pl'] as const) {
+      const { about, low, high } = details[language][p];
+      expect(low === null).toBe(p.startsWith('NRBC'));
+      expect(about && high.beyond && high.near).toBeTruthy();
+      if (low) expect(low.beyond).not.toBe(high.beyond);
+    }
   });
 });
 

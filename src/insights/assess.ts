@@ -18,6 +18,8 @@ export interface Reading {
   level: Level;
   /** 0 = lower limit, 1 = upper limit. Null without a range. */
   position: number | null;
+  /** Within range, but close to this limit. */
+  near: 'low' | 'high' | null;
 }
 
 /** minor: usually harmless alone; doctor: discuss it; urgent: do it today. */
@@ -46,6 +48,8 @@ export interface Assessment {
   within: number;
   outside: number;
   unknown: number;
+  /** How many of those within range are close to a limit. */
+  near: number;
   /** Two or three of the main blood lines are low at the same time. */
   severalLow: boolean;
 }
@@ -67,13 +71,24 @@ const URGENT: Partial<Record<Param, { below: number; above: number }>> = {
   PLT: { below: 0.35, above: 2.2 },
 };
 
+/** "Close" is this share of the range's width; an app choice, not a guideline. */
+export const NEAR = 0.1;
+
+function nearLimit(position: number, low: number, high: number): Reading['near'] {
+  if (high <= low || position < 0 || position > 1) return null;
+  const share = NEAR + 1e-9;
+  if (position >= 1 - share) return 'high';
+  // Where the range starts at zero, nothing can be too low.
+  return position <= share && low > 0 ? 'low' : null;
+}
+
 export function readingOf(param: Param, value: string, range: [string, string] | null): Reading {
-  if (!range) return { param, value, range, level: 'unknown', position: null };
+  if (!range) return { param, value, range, level: 'unknown', position: null, near: null };
   const [v, low, high] = [value, ...range].map(parseValue) as [number, number, number];
   const level = v < low ? 'low' : v > high ? 'high' : 'ok';
   // "0" as the whole range: inside is the middle, anything else is outside.
   const position = high > low ? (v - low) / (high - low) : v === low ? 0.5 : v > high ? 2 : -1;
-  return { param, value, range, level, position };
+  return { param, value, range, level, position, near: nearLimit(position, low, high) };
 }
 
 export function isUrgent({ param, value, range }: Reading): boolean {
@@ -152,6 +167,7 @@ export function assess(values: Values, ranges: Ranges): Assessment {
     within: count(['ok']),
     outside: count(['low', 'high']),
     unknown: count(['unknown']),
+    near: all.filter((r) => r.near).length,
     severalLow: (['HGB', 'WBC', 'PLT'] as Param[]).filter((p) => level(p) === 'low').length >= 2,
   };
 }

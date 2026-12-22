@@ -283,6 +283,7 @@ try {
   const limits = Object.fromEntries(Object.entries(printedRanges as Record<string, string>).map(([p, r]) => [p, r.split('-')]));
   const cases: [name: string, verdict: string, result: object][] = [
     ['ok', 'ok', { values: healthy, ranges: limits }],
+    ['near', 'ok', { values: { ...healthy, HGB: '11,5', WBC: '10,00', PLT: '150' }, ranges: limits }],
     ['minor', 'minor', { values: { ...healthy, MPV: '13,4' }, ranges: limits }],
     ['doctor', 'doctor', { values: { ...healthy, HGB: '10,9', HCT: '34,1', MCV: '72,0', MCH: '23,0', PLT: '431' }, ranges: limits }],
     ['urgent', 'urgent', { values: { ...healthy, PLT: '38', WBC: '3,1' }, ranges: limits }],
@@ -291,9 +292,9 @@ try {
   // The list shows each verdict; the header stays and leads back.
   for (const [i, [, , result]] of cases.entries()) await add({ ...result, date: `2026-02-0${i + 1}` });
   await page.reload();
-  await page.locator('#saved button').nth(4).waitFor();
+  await page.locator('#saved button').nth(5).waitFor();
   assert.deepEqual((await page.locator('#saved .verdict-icon').evaluateAll((all) => all.map((e) => e.classList[1]))).sort(),
-    ['doctor', 'minor', 'ok', 'unknown', 'urgent']);
+    ['doctor', 'minor', 'ok', 'ok', 'unknown', 'urgent']);
   assert.equal(await page.locator('#back').isVisible(), false);
   await shot(page, 'home-list');
   await page.setViewportSize({ width: 320, height: 700 });
@@ -324,8 +325,16 @@ try {
       await page.selectOption('#language', language);
       await page.setViewportSize({ width: 320, height: 700 });
       await page.locator('#summary details').evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+      await page.locator('#summary .explain').evaluateAll((all) => all.forEach((b) => (b as HTMLElement).click()));
+      assert.equal(await page.locator('#summary .explanation:visible').count(), 17);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, `${name}, ${language}: page is too wide`);
       await page.locator('#summary details').evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = false; }));
+      await page.locator('#summary .explain').evaluateAll((all) => all.forEach((b) => (b as HTMLElement).click()));
+      if (name === 'near') {
+        assert.equal(await page.locator('#summary .near-text:visible').count(), 3);
+        await page.locator('#summary .near .explain').first().click();
+        assert.equal(await page.locator('#summary .explanation:visible').count(), 1);
+      }
       await page.setViewportSize({ width: 390, height: 844 });
       await shot(page, `summary-${name}-${language}`);
     }
@@ -333,7 +342,7 @@ try {
     await page.locator('#delete-dialog button[value=delete]').click();
     await page.locator('#no-results').waitFor();
   }
-  console.log('ok  summary: right verdict for five kinds of results, fits 320 px, old results still open');
+  console.log('ok  summary: right verdict for six kinds of results, close values and help shown, fits 320 px, old results still open');
 
   // Several low counts, none of them urgent: the extra advice appears.
   await add({ values: { ...healthy, HGB: '11,0', PLT: '140' }, ranges: limits });
