@@ -53,7 +53,7 @@
       <section id="view-scan" class="scene" hidden>
         <div id="stage" class="stage">
           <video id="video" playsinline muted autoplay></video>
-          <svg id="marks" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg>
+          <svg id="marks" aria-hidden="true" preserveAspectRatio="xMidYMid slice"></svg>
         </div>
         <div id="scan-status" class="status">
           <p class="visually-hidden" role="status"></p>
@@ -79,9 +79,9 @@
             <input id="test-date" type="date" required />
           </div>
           <p id="form-error" class="message" role="alert" hidden></p>
-          <div class="bar">
-            <button type="button" id="discard" data-i18n="discard"></button>
+          <div class="bar actions">
             <button type="submit" id="save" class="primary" data-i18n="save"></button>
+            <button type="button" id="discard" data-i18n="discard"></button>
           </div>
         </form>
         <p class="note" data-i18n="disclaimer"></p>

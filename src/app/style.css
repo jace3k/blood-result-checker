@@ -86,13 +86,12 @@ button, select, .button {
 [data-view='scan'] main, [data-view='reading'] main, .scene { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 [data-view='scan'], [data-view='reading'] { display: flex; flex-direction: column; min-height: 100dvh; }
 .stage {
-  --ratio: 0.75;
-  --tallest: 48dvh;
+  --tallest: 60dvh;
   --state: var(--line);
   position: relative;
-  /* As wide as fits, but never taller than half the screen. */
-  width: min(100%, (var(--tallest) - var(--banner)) * var(--ratio));
-  aspect-ratio: var(--ratio);
+  /* A square as wide as the screen, unless that leaves no room below. */
+  width: min(100%, var(--tallest) - var(--banner));
+  aspect-ratio: 1;
   margin: 1rem auto 0;
   border-radius: 20px;
   background: #101614;
@@ -102,11 +101,11 @@ button, select, .button {
 }
 .stage[data-status='tooSmall'] { --state: #d98a1f; }
 .stage:is([data-status='holdStill'], [data-status='locating'], [data-status='reading']) { --state: var(--accent); }
-.stage video, .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.stage video, .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .stage circle { fill: #46e0b8; stroke: #07382e; stroke-width: 0.15em; }
 #stop { align-self: center; min-width: 10rem; margin-top: auto; }
 /* The picture being read: a beam looks for the table, then entries light up. */
-.still { position: absolute; inset: 0; transform-origin: 0 0; }
+.still { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .still canvas { display: block; width: 100%; height: 100%; filter: brightness(0.82); }
 .still polygon { fill: #46e0b8; fill-opacity: 0.32; stroke: none; mix-blend-mode: multiply; }
 .still polygon.current { fill-opacity: 0.55; stroke: #0a8f73; stroke-width: 0.8px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -131,8 +130,8 @@ button, select, .button {
 .status-hint { font-variant-numeric: tabular-nums; }
 .leaving { visibility: hidden; }
 /* Small phones: everything, including Cancel, stays on the screen. */
-@media (max-height: 700px) {
-  .stage { --tallest: 38dvh; }
+@media (max-height: 740px) {
+  .stage { --tallest: 43dvh; }
   .status { padding: 1.1rem 0 0.5rem; }
   .status .status-stage { min-height: 9.5rem; }
   .status-title { margin-top: 0.5rem; }
@@ -167,6 +166,11 @@ button, select, .button {
 
 .bar button { flex: 0 1 auto; max-width: 100%; }
 #save { flex: 1 1 14rem; }
+.actions { flex-direction: row-reverse; }
+@media (max-width: 600px) {
+  .actions { flex-direction: column; align-items: stretch; }
+  .actions #save { flex: none; }
+}
 #view-home h2 { margin-bottom: 0.75rem; }
 .rows { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .rows > * + * { border-top: 1px solid var(--line); }

@@ -14,7 +14,8 @@ export class StillPicture {
   private readonly stage: HTMLElement;
   private layer: HTMLElement | null = null;
   private entries: SVGElement | null = null;
-  private size = { width: 1, height: 1 };
+  /** The picture, px, and its size on screen in units of the square stage. */
+  private size = { width: 1, height: 1, across: 1, down: 1 };
 
   constructor(stage: HTMLElement) {
     this.stage = stage;
@@ -23,8 +24,9 @@ export class StillPicture {
   show(picture: ImageBitmap): void {
     this.clear();
     const { width, height } = picture;
-    this.size = { width, height };
-    this.stage.style.setProperty('--ratio', String(width / height));
+    // Fills the square like the camera picture does, cut at the longer side.
+    const shorter = Math.min(width, height);
+    this.size = { width, height, across: width / shorter, down: height / shorter };
     const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(width * scale);
@@ -34,6 +36,9 @@ export class StillPicture {
     this.entries.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.layer = document.createElement('div');
     this.layer.className = 'still';
+    this.layer.style.width = `${this.size.across * 100}%`;
+    this.layer.style.height = `${this.size.down * 100}%`;
+    this.place(1, 0.5, 0.5);
     this.layer.append(canvas, this.entries);
     this.stage.append(this.layer);
   }
@@ -60,12 +65,24 @@ export class StillPicture {
   }
 
   private zoomTo(area: Point[]): void {
-    const xs = area.map((p) => p.x / this.size.width);
-    const ys = area.map((p) => p.y / this.size.height);
+    const { width, height, across, down } = this.size;
+    const xs = area.map((p) => p.x / width);
+    const ys = area.map((p) => p.y / height);
     const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const zoom = Math.max(1, Math.min(MAX_ZOOM, 0.9 / Math.max(right - left, bottom - top)));
-    // Centre the table, but never show anything beyond the picture's edge.
-    const shift = (from: number, to: number) => Math.min(0, Math.max(1 - zoom, 0.5 - (zoom * (from + to)) / 2)) * 100;
-    this.layer!.style.transform = `translate(${shift(left, right)}%, ${shift(top, bottom)}%) scale(${zoom})`;
+    const fit = 0.92 / Math.max((right - left) * across, (bottom - top) * down);
+    // A table larger than the square is shown smaller, up to the whole picture.
+    this.place(Math.max(1 / Math.max(across, down), Math.min(MAX_ZOOM, fit)), (left + right) / 2, (top + bottom) / 2);
+  }
+
+  /** Puts a point of the picture, as fractions, in the middle of the stage. */
+  private place(zoom: number, x: number, y: number): void {
+    const { across, down } = this.size;
+    const shift = (at: number, length: number) => {
+      const shown = zoom * length;
+      // Never show anything beyond the picture's edge, unless it is too short.
+      const offset = shown <= 1 ? (1 - shown) / 2 : Math.min(0, Math.max(1 - shown, 0.5 - shown * at));
+      return (offset / length) * 100;
+    };
+    this.layer!.style.transform = `translate(${shift(x, across)}%, ${shift(y, down)}%) scale(${zoom})`;
   }
 }

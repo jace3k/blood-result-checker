@@ -151,11 +151,10 @@ try {
   started = performance.now();
   await pl.page.locator('#start').click();
   await pl.page.locator('#marks circle').first().waitFor({ state: 'attached', timeout: 30_000 });
-  assert.equal(await pl.page.locator('#stage').evaluate((e) => {
-    const { videoWidth, videoHeight } = e.querySelector('video')!;
-    const box = e.getBoundingClientRect();
-    return Math.abs(box.width / box.height - videoWidth / videoHeight) < 0.01 && box.height <= innerHeight / 2 + 1;
-  }), true, 'camera box: shape of the picture, at most half the screen');
+  assert.deepEqual(await pl.page.locator('#stage').evaluate((e) => {
+    const { width, height } = e.getBoundingClientRect();
+    return [Math.round(width), Math.round(height)];
+  }), [358, 358], 'camera box: a square as wide as the page');
   await onlyView(pl.page, 'scan');
   await pl.page.waitForTimeout(700);
   await shot(pl.page, 'scan');
@@ -197,6 +196,9 @@ try {
   await page.selectOption('#language', 'en');
   assert.equal(await field('HGB').inputValue(), '31.1');
   await shot(page, 'review');
+  // On phones the buttons are stacked, the main one first.
+  const [save, discard] = await Promise.all(['#save', '#discard'].map((id) => page.locator(id).boundingBox()));
+  assert.ok(discard!.y >= save!.y + save!.height && discard!.width === save!.width && discard!.x === save!.x);
   // The narrowest phones: nothing may stick out sideways, in either language.
   await page.setViewportSize({ width: 320, height: 700 });
   for (const language of ['en', 'pl']) {

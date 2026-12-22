@@ -145,12 +145,6 @@ function setStatus(status: PanelStatus, progress?: number, detail?: () => string
   $('stage').dataset.status = status;
 }
 
-/** The camera box takes the shape of the picture, so there are no bars. */
-function fitStage(): void {
-  const { videoWidth: w, videoHeight: h } = video;
-  if (w > 0 && h > 0) $('stage').style.setProperty('--ratio', String(w / h));
-}
-
 function drawMarks(points: { x: number; y: number }[]): void {
   const { videoWidth: w, videoHeight: h } = video;
   marks.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -266,9 +260,6 @@ language.addEventListener('change', () => {
   renderTexts();
 });
 $('start').addEventListener('click', () => void startScan());
-// Fires at the start and whenever the phone is turned.
-video.addEventListener('resize', fitStage);
-video.addEventListener('loadedmetadata', fitStage);
 $('stop').addEventListener('click', stopScan);
 $('discard').addEventListener('click', () => void goHome());
 $('result-form').addEventListener('submit', (event) => {
