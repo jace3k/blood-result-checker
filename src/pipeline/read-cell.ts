@@ -1,0 +1,211 @@
+import type { PipelineConfig, ReadSettings } from './config.ts';
+import { median } from './detect.ts';
+import { makeGlyph, type Glyph } from './glyphs.ts';
+import {
+  crop, flattenBackground, gaussianBlur, otsu, removeStreaks, stretchContrast, warp, createGray, type Gray,
+} from './image.ts';
+import type { CellLocation } from './locate.ts';
+import type { Ocr } from './ocr.ts';
+import { isValidFormat } from './validate.ts';
+
+export type ReadIssue =
+  /** No text in the cell. */
+  | 'empty'
+  /** The text is not a number in the printed format. */
+  | 'bad-format'
+  /** Two readings with different settings gave different results. */
+  | 'readings-differ'
+  | 'low-confidence'
+  /** A comma, digit or other mark visible in the image is missing from the text. */
+  | 'character-missing'
+  /** Ink touches the edge of the cell, so part of the value may be outside. */
+  | 'cut-off';
+
+export interface CellReading {
+  /** Null when the cell could not be read as a number. */
+  value: string | null;
+  /** What OCR returned, for display and debugging only. */
+  rawText: string;
+  confidence: number;
+  issues: ReadIssue[];
+  /** Shapes of the digits, if they match the digits of `value` one to one. */
+  glyphs: Glyph[];
+  /** The straightened cell, for the confirmation screen. */
+  image: Gray;
+}
+
+export async function readCell(
+  image: Gray, cell: CellLocation, ocr: Ocr, cfg: PipelineConfig,
+): Promise<CellReading> {
+  const c = cfg.cell;
+  let strip = extractStrip(image, cell, c.textHeight, cfg);
+  let ink = findValue(strip, cfg);
+  if (ink && Math.abs(ink.shift) > 0.15 * c.textHeight) {
+    // The line was estimated slightly too high or low: cut it out again.
+    const by = (ink.shift / c.textHeight) * cell.textHeight;
+    const origin = { x: cell.origin.x - cell.along.y * by, y: cell.origin.y + cell.along.x * by };
+    strip = extractStrip(image, { ...cell, origin }, c.textHeight, cfg);
+    ink = findValue(strip, cfg);
+  }
+  if (!ink) return { value: null, rawText: '', confidence: 0, issues: ['empty'], glyphs: [], image: strip };
+
+  const first = await readValue(ink.image, c.main, ocr, cfg);
+  const second = await readValue(ink.image, c.check, ocr, cfg);
+  // If only the second reading is a number, show that one; it gets flagged.
+  const main = !isValidFormat(first.text) && isValidFormat(second.text) ? second : first;
+
+  const issues: ReadIssue[] = [];
+  const valid = isValidFormat(main.text);
+  if (!valid) issues.push('bad-format');
+  if (first.text !== second.text) issues.push('readings-differ');
+  if (main.confidence < c.minConfidence) issues.push('low-confidence');
+  const digits = main.text.replace(/\D/g, '').length;
+  if (ink.marks > digits || (ink.commas > 0 && !main.text.includes(','))) issues.push('character-missing');
+  if (ink.cutOff) issues.push('cut-off');
+  return {
+    value: valid ? main.text : null,
+    rawText: main.text,
+    confidence: main.confidence,
+    issues,
+    glyphs: valid && ink.glyphs.length === digits ? ink.glyphs : [],
+    image: ink.image,
+  };
+}
+
+/** One OCR reading of an isolated value. */
+export async function readValue(value: Gray, settings: ReadSettings, ocr: Ocr, cfg: PipelineConfig) {
+  const c = cfg.cell;
+  const step = c.textHeight / settings.textHeight;
+  const shift = step / 2 - 0.5;
+  const scaled = warp(value, { a: step, b: 0, c: shift, d: 0, e: step, f: shift },
+    Math.round(value.width / step), Math.round(value.height / step));
+  const prepared = stretchContrast(gaussianBlur(scaled, settings.blurSigma), settings.whitePoint);
+  const words = await ocr.recognize(prepared, { psm: c.psm, whitelist: c.whitelist });
+  return {
+    text: words.map((w) => w.text).join(''),
+    confidence: words.length > 0 ? Math.min(...words.map((w) => w.confidence)) : 0,
+  };
+}
+
+/** Cuts the cell out of the full image along its own text line. */
+function extractStrip(image: Gray, cell: CellLocation, textHeight: number, cfg: PipelineConfig): Gray {
+  const { along, origin } = cell;
+  const step = cell.textHeight / textHeight;
+  const { halfHeight, marginLeft } = cfg.cell;
+  const width = Math.round((cell.width + marginLeft) * textHeight);
+  const height = Math.round(2 * halfHeight * textHeight);
+  const left = -marginLeft * cell.textHeight;
+  const top = -halfHeight * cell.textHeight;
+  const strip = warp(image, {
+    a: along.x * step, b: -along.y * step, c: origin.x + along.x * left - along.y * top,
+    d: along.y * step, e: along.x * step, f: origin.y + along.y * left + along.x * top,
+  }, width, height);
+  return removeStreaks(flattenBackground(strip, textHeight * 0.6), cfg.cell.streakPercentile);
+}
+
+interface Blob { x0: number; y0: number; x1: number; y1: number }
+
+interface IsolatedValue {
+  image: Gray;
+  glyphs: Glyph[];
+  /** Digit-sized or smaller marks that are not commas: digits, "<", "*". */
+  marks: number;
+  commas: number;
+  cutOff: boolean;
+  /** How far below the middle of the strip the digits sit, px. */
+  shift: number;
+}
+
+/** Isolates the value from neighbouring rows, units and specks. */
+function findValue(strip: Gray, cfg: PipelineConfig): IsolatedValue | undefined {
+  const c = cfg.cell;
+  const th = c.textHeight;
+  const smooth = gaussianBlur(strip, 1);
+  const { threshold, dark, light } = otsu(smooth);
+  if (light - dark < c.minContrast) return undefined;
+
+  const middle = strip.height / 2;
+  const all = findBlobs(smooth, threshold).sort((p, q) => p.x0 - q.x0);
+  const isDigit = (b: Blob) => b.y1 - b.y0 > 0.65 * th;
+  const centerOf = (b: Blob) => (b.y0 + b.y1) / 2;
+  // Digits near the middle define the line; everything else follows it.
+  const onLine = all.filter((b) => isDigit(b) && Math.abs(centerOf(b) - middle) < c.maxShift * th);
+  if (onLine.length === 0) return undefined;
+  const line = median(onLine.map(centerOf));
+
+  const blobs = all.filter((b) => b.y1 > line - 0.4 * th && b.y0 < line + 0.55 * th
+    && Math.max(b.x1 - b.x0, b.y1 - b.y0) > 0.15 * th);
+  const groups: Blob[][] = [];
+  let right = -Infinity;
+  for (const b of blobs) {
+    if (b.x0 - right > c.wordGap * th) groups.push([]);
+    groups.at(-1)!.push(b);
+    right = Math.max(right, b.x1);
+  }
+  const expected = c.marginLeft * th;
+  const group = groups
+    .filter((g) => g.some(isDigit))
+    .sort((p, q) => Math.abs(p[0]!.x0 - expected) - Math.abs(q[0]!.x0 - expected))[0];
+  if (!group) return undefined;
+
+  // Specks at either end go; anything large enough to be a broken digit stays.
+  const isPart = (b: Blob) => b.y1 - b.y0 > 0.35 * th;
+  const kept = group.slice(group.findIndex(isPart), group.findLastIndex(isPart) + 1);
+  const isComma = (b: Blob) => b.y1 - b.y0 < 0.55 * th && b.x1 - b.x0 < 0.45 * th && b.y0 > line + 0.1 * th;
+  const x0 = Math.max(0, Math.min(...kept.map((b) => b.x0)) - 2);
+  const x1 = Math.min(strip.width, Math.max(...kept.map((b) => b.x1)) + 3);
+  const y0 = Math.max(0, Math.round(line - 0.62 * th));
+  const y1 = Math.min(strip.height, Math.round(line + 0.8 * th));
+  return {
+    image: pad(crop(strip, x0, y0, x1 - x0, y1 - y0), Math.round(c.padding * th)),
+    glyphs: kept.filter(isDigit).map((b) => makeGlyph(smooth, b.x0, b.y0, b.x1, b.y1)),
+    marks: kept.filter((b) => isPart(b) && !isComma(b)).length,
+    commas: kept.filter(isComma).length,
+    cutOff: kept.some((b) => b.x0 === 0 || b.x1 === strip.width - 1),
+    shift: line - middle,
+  };
+}
+
+function pad(src: Gray, border: number): Gray {
+  const out = createGray(src.width + 2 * border, src.height + 2 * border);
+  for (let y = 0; y < src.height; y++) {
+    out.data.set(src.data.subarray(y * src.width, (y + 1) * src.width), (y + border) * out.width + border);
+  }
+  return out;
+}
+
+/** Bounding boxes of connected dark areas. */
+function findBlobs(src: Gray, threshold: number): Blob[] {
+  const { width, height, data } = src;
+  const seen = new Uint8Array(data.length);
+  const blobs: Blob[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < data.length; start++) {
+    if (seen[start] || data[start]! > threshold) continue;
+    const blob = { x0: width, y0: height, x1: 0, y1: 0 };
+    seen[start] = 1;
+    stack.push(start);
+    while (stack.length > 0) {
+      const i = stack.pop()!;
+      const x = i % width;
+      const y = (i - x) / width;
+      blob.x0 = Math.min(blob.x0, x);
+      blob.x1 = Math.max(blob.x1, x);
+      blob.y0 = Math.min(blob.y0, y);
+      blob.y1 = Math.max(blob.y1, y);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const n = ny * width + nx;
+          if (!seen[n] && data[n]! <= threshold) {
+            seen[n] = 1;
+            stack.push(n);
+          }
+        }
+      }
+    }
+    blobs.push(blob);
+  }
+  return blobs;
+}

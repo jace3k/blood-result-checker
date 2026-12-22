@@ -1,0 +1,27 @@
+# The app's site block, served by the host's shared edge (the Caddy container
+# `fitak-proxy` from the Fitak repository, which owns 80/443 and every
+# certificate on this server). Not used as is: `scripts/edge-site.sh install`
+# replaces __DOMAIN__ with DOMAIN from .env and writes the result into the edge's
+# drop-in directory (/srv/edge-sites/blood-checker.caddy), then validates and
+# reloads. The edge's environment carries only Fitak's variables, which is why
+# the hostname is filled in here rather than read as {$DOMAIN}.
+#
+# HTTPS is not optional for this app: browsers allow the camera and offline use
+# only on secure origins.
+#
+# Upstream: the `blood-checker` service of docker-compose.yml, over the shared
+# `fitak-edge` network.
+
+__DOMAIN__ {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy blood-checker:80
+}

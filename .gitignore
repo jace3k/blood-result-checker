@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+
+# Copied from node_modules by `npm run assets`.
+/public/tesseract/
+
+# Medical data: nothing in test-photos/ may be committed except its README.
+/test-photos/*
+!/test-photos/README.md
+
+# Cell crops written by `npm run accuracy -- --debug` (may show real results).
+/.debug/

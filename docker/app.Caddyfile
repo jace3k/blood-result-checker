@@ -1,0 +1,27 @@
+# The app's own server: static files, nothing else. This is the `blood-checker`
+# service of docker-compose.yml. It publishes nothing; the shared edge reaches it
+# on http://blood-checker:80 and owns TLS and the general security headers.
+
+:80 {
+	root * /srv
+	encode zstd gzip
+
+	# These two describe what the app itself needs, so they live with it. The
+	# policy lets the page and its workers talk to this origin only: even a bug
+	# could not send a picture elsewhere. (index.html repeats it for other hosts,
+	# but a <meta> tag does not cover workers.)
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+	header Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+
+	# Bundles carry a content hash in their name and never change.
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+	# Everything else is revalidated, above all index.html and sw.js: a cached
+	# sw.js is an app that never updates. The service worker keeps the large
+	# Tesseract files on the device, so this costs nothing after the first load.
+	@document not path /assets/*
+	header @document Cache-Control "no-cache"
+
+	file_server
+}

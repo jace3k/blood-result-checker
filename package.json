@@ -1,0 +1,37 @@
+{
+  "name": "blood-result-checker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "assets": "node scripts/copy-tesseract.ts",
+    "dev": "npm run -s assets && vite",
+    "dev:phone": "npm run -s assets && vite --host --mode phone",
+    "build": "npm run -s assets && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "generate": "node scripts/generate-synthetic.ts",
+    "accuracy": "node scripts/accuracy.ts",
+    "tune": "node scripts/tune.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "node scripts/browser-test.ts",
+    "icons": "node scripts/make-icons.ts"
+  },
+  "dependencies": {
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}

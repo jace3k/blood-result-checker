@@ -1,0 +1,41 @@
+# Production stack. On the server:  docker compose up -d --build
+#
+# Publishes no ports. It runs on the server shared with the Fitak stacks, whose
+# edge Caddy (container `fitak-proxy`, from the Fitak repository) owns 80/443,
+# TLS and every certificate. The one service here joins the edge's external
+# `fitak-edge` network, and scripts/edge-site.sh installs this app's site block
+# (docker/edge/blood-checker.caddy, with the hostname filled in) into the edge's
+# drop-in directory. Nothing in the Fitak repository changes.
+#
+# No volume and no secret: results stay in each user's browser.
+name: blood-checker
+
+services:
+  # Named for the shared network: Docker registers every service name as a
+  # hostname on each network the service joins, and `fitak-edge` carries the
+  # other stacks' services (`web`, `backend`, `landing`, `wesele-app`, ...). A
+  # generic name would collide with theirs and split their traffic. Keep this
+  # name unique on the server; the drop-in proxies to it.
+  blood-checker:
+    build: .
+    image: blood-checker:latest
+    restart: unless-stopped
+    expose:
+      - "80"
+    # Only `edge`: a static site talks to nothing.
+    networks:
+      - edge
+    # The default json-file driver grows without bound.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  # Created by the Fitak deployment (`./devops.sh deploy edge`), owned by none
+  # of the stacks, so `docker compose down` here leaves it alone. For a local
+  # prod-like run:  docker network create fitak-edge
+  edge:
+    external: true
+    name: fitak-edge

@@ -1,0 +1,18 @@
+# Medical data never enters a build, not even the build context.
+test-photos
+.debug
+.git
+.claude
+.codegraph
+node_modules
+dist
+public/tesseract
+test-synthetic
+tests
+.env
+.env.*
+docker-compose*.yml
+Dockerfile
+.dockerignore
+docker/edge
+*.md

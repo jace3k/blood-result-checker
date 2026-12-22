@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f5f4" />
+    <!-- Nothing may be sent anywhere but to the server the app came from. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'" />
+    <meta name="description" content="Reads printed blood counts with the camera, on the device." />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <title>Blood count scanner</title>
+    <link rel="stylesheet" href="/src/app/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1 data-i18n="title"></h1>
+      <label class="language">
+        <span class="visually-hidden" data-i18n="language"></span>
+        <select id="language">
+          <option value="pl" lang="pl">Polski</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </label>
+    </header>
+    <main>
+      <section id="view-home">
+        <p class="lead" data-i18n="intro"></p>
+        <p id="message" class="message" role="alert" hidden></p>
+        <button id="start" class="primary" data-i18n="startCamera"></button>
+        <label class="button"><span data-i18n="takePhoto"></span>
+          <input type="file" class="photo-input" accept="image/*" capture="environment" /></label>
+        <label class="button"><span data-i18n="choosePhoto"></span>
+          <input type="file" class="photo-input" accept="image/*" /></label>
+        <h2 data-i18n="savedResults"></h2>
+        <p id="no-results" data-i18n="noResults"></p>
+        <ul id="saved" class="rows"></ul>
+        <p class="note" data-i18n="savedNote"></p>
+        <p class="note" data-i18n="privacy"></p>
+        <p class="note" data-i18n="disclaimer"></p>
+        <p id="offline" class="note" role="status" hidden data-i18n="offlineReady"></p>
+        <div id="update" class="bar" role="status" hidden>
+          <p data-i18n="updateReady"></p>
+          <button id="update-now" data-i18n="update"></button>
+        </div>
+      </section>
+      <section id="view-scan" hidden>
+        <div class="stage">
+          <video id="video" playsinline muted autoplay></video>
+          <svg id="marks" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+        <div class="bar">
+          <p id="scan-status" role="status"></p>
+          <button id="stop" data-i18n="cancel"></button>
+        </div>
+      </section>
+      <section id="view-reading" hidden>
+        <p class="lead" role="status" data-i18n="reading"></p>
+        <progress data-i18n-label="reading"></progress>
+      </section>
+      <section id="view-result" hidden>
+        <h2 id="result-title" tabindex="-1" data-i18n="resultTitle"></h2>
+        <p id="result-summary" class="lead" role="status"></p>
+        <form id="result-form" novalidate>
+          <ul id="cells" class="rows"></ul>
+          <p class="note" data-i18n="emptyNote"></p>
+          <div class="date">
+            <label for="test-date" data-i18n="testDate"></label>
+            <input id="test-date" type="date" required />
+          </div>
+          <p id="form-error" class="message" role="alert" hidden></p>
+          <div class="bar">
+            <button type="button" id="discard" data-i18n="discard"></button>
+            <button type="submit" id="save" class="primary" data-i18n="save"></button>
+          </div>
+        </form>
+        <p class="note" data-i18n="disclaimer"></p>
+      </section>
+      <section id="view-saved" hidden>
+        <h2 id="saved-title" tabindex="-1"></h2>
+        <dl id="saved-values" class="rows"></dl>
+        <p class="note" data-i18n="disclaimer"></p>
+        <div class="bar">
+          <button id="back" data-i18n="back"></button>
+          <button id="delete" data-i18n="delete"></button>
+        </div>
+        <dialog id="delete-dialog" aria-labelledby="delete-question">
+          <form method="dialog">
+            <p id="delete-question" class="lead" data-i18n="deleteQuestion"></p>
+            <div class="bar">
+              <button value="cancel" data-i18n="cancel"></button>
+              <button value="delete" class="danger" data-i18n="delete"></button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+    </main>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>
