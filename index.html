@@ -14,14 +14,24 @@
   </head>
   <body>
     <header>
-      <h1 data-i18n="title"></h1>
-      <label class="language">
-        <span class="visually-hidden" data-i18n="language"></span>
-        <select id="language">
-          <option value="pl" lang="pl">Polski</option>
-          <option value="en" lang="en">English</option>
-        </select>
-      </label>
+      <div id="update" role="status" hidden>
+        <p data-i18n="updateReady"></p>
+        <button id="update-now" data-i18n="update"></button>
+      </div>
+      <div class="header-row">
+        <button id="back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <span data-i18n="back"></span>
+        </button>
+        <h1 data-i18n="title"></h1>
+        <label class="language">
+          <span class="visually-hidden" data-i18n="language"></span>
+          <select id="language">
+            <option value="pl" lang="pl">Polski</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </label>
+      </div>
     </header>
     <main>
       <section id="view-home">
@@ -39,24 +49,24 @@
         <p class="note" data-i18n="privacy"></p>
         <p class="note" data-i18n="disclaimer"></p>
         <p id="offline" class="note" role="status" hidden data-i18n="offlineReady"></p>
-        <div id="update" class="bar" role="status" hidden>
-          <p data-i18n="updateReady"></p>
-          <button id="update-now" data-i18n="update"></button>
-        </div>
       </section>
-      <section id="view-scan" hidden>
-        <div class="stage">
+      <section id="view-scan" class="scene" hidden>
+        <div id="stage" class="stage">
           <video id="video" playsinline muted autoplay></video>
           <svg id="marks" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg>
         </div>
-        <div class="bar">
-          <p id="scan-status" role="status"></p>
-          <button id="stop" data-i18n="cancel"></button>
+        <div id="scan-status" class="status">
+          <p class="visually-hidden" role="status"></p>
+          <div class="status-stage" aria-hidden="true"></div>
         </div>
+        <button id="stop" data-i18n="cancel"></button>
       </section>
-      <section id="view-reading" hidden>
-        <p class="lead" role="status" data-i18n="reading"></p>
-        <progress data-i18n-label="reading"></progress>
+      <section id="view-reading" class="scene" hidden>
+        <div id="photo-stage" class="stage"></div>
+        <div id="reading-status" class="status">
+          <p class="visually-hidden" role="status"></p>
+          <div class="status-stage" aria-hidden="true"></div>
+        </div>
       </section>
       <section id="view-result" hidden>
         <h2 id="result-title" tabindex="-1" data-i18n="resultTitle"></h2>

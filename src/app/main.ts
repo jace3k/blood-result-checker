@@ -1,13 +1,15 @@
 import '@fontsource-variable/bricolage-grotesque/wght.css';
 import { registerSW } from 'virtual:pwa-register';
-import type { CellResult } from '../pipeline/extract.ts';
+import type { CellResult, ExtractProgress } from '../pipeline/extract.ts';
 import { Engine } from './engine.ts';
-import { formatDate, initLanguage, setLanguage, t, type Language, type TextKey } from './i18n.ts';
+import { initLanguage, setLanguage, t, type Language, type TextKey } from './i18n.ts';
 import { Review } from './review.ts';
 import { isoDate } from './review-logic.ts';
-import { openCamera, scan, type ScanStatus } from './scanner.ts';
+import { openCamera, scan } from './scanner.ts';
+import { StatusPanel, type PanelStatus } from './status-panel.ts';
+import { StillPicture } from './still-picture.ts';
 import { deleteResult, listResults, saveResult, type SavedResult } from './store.ts';
-import { renderSummary } from './summary.ts';
+import { renderSummary, savedRow } from './summary.ts';
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 
@@ -19,6 +21,10 @@ const video = $<HTMLVideoElement>('video');
 const marks = $<SVGSVGElement>('marks');
 const language = $<HTMLSelectElement>('language');
 
+const scanStatus = new StatusPanel($('scan-status'));
+const readingStatus = new StatusPanel($('reading-status'));
+const scanStill = new StillPicture($('stage'));
+const readingStill = new StillPicture($('photo-stage'));
 const review = new Review($('cells'), $('result-summary'));
 
 let message: TextKey | null = null;
@@ -26,7 +32,6 @@ let formError: TextKey | null = null;
 let results: SavedResult[] = [];
 let opened: SavedResult | null = null;
 let justSaved = false;
-let status: ScanStatus | 'loading' = 'loading';
 let scanning: AbortController | null = null;
 
 function show(view: View): void {
@@ -40,7 +45,8 @@ function renderTexts(): void {
   $('message').textContent = message ? t(message) : '';
   $('form-error').hidden = formError === null;
   $('form-error').textContent = formError ? t(formError) : '';
-  $('scan-status').textContent = t(status);
+  scanStatus.translate();
+  readingStatus.translate();
   review.update();
 
   $('no-results').hidden = results.length > 0;
@@ -48,7 +54,7 @@ function renderTexts(): void {
   $('saved').replaceChildren(...results.map((result) => {
     const item = document.createElement('li');
     const button = document.createElement('button');
-    button.textContent = formatDate(result.date);
+    button.append(...savedRow(result));
     button.addEventListener('click', () => openSaved(result));
     item.append(button);
     return item;
@@ -126,10 +132,23 @@ function openSaved(result: SavedResult, isNew = false): void {
   $('summary-title').focus({ preventScroll: true });
 }
 
-function setStatus(next: typeof status): void {
-  if (next === status) return;
-  status = next;
-  $('scan-status').textContent = t(status);
+/** Shows how the reading advances, on the picture and in the message. */
+function showProgress(progress: ExtractProgress, still: StillPicture, set: StatusPanel['set']): void {
+  still.update(progress);
+  if (progress.type === 'located') return;
+  const { row, total } = progress;
+  set('reading', row / total, () => t('readingRow', { n: row, total }));
+}
+
+function setStatus(status: PanelStatus, progress?: number, detail?: () => string): void {
+  scanStatus.set(status, progress, detail);
+  $('stage').dataset.status = status;
+}
+
+/** The camera box takes the shape of the picture, so there are no bars. */
+function fitStage(): void {
+  const { videoWidth: w, videoHeight: h } = video;
+  if (w > 0 && h > 0) $('stage').style.setProperty('--ratio', String(w / h));
 }
 
 function drawMarks(points: { x: number; y: number }[]): void {
@@ -159,6 +178,8 @@ async function startScan(): Promise<void> {
   }
   const run = new AbortController();
   scanning = run;
+  scanStatus.clear();
+  scanStill.clear();
   setStatus('loading');
   drawMarks([]);
   show('scan');
@@ -170,7 +191,20 @@ async function startScan(): Promise<void> {
     await engine.start();
     if (run.signal.aborted) return;
     setStatus('searching');
-    const result = await scan(video, engine, run.signal, { onStatus: setStatus, onMarks: drawMarks });
+    const result = await scan(video, engine, run.signal, {
+      onStatus: setStatus,
+      onMarks: drawMarks,
+      onStill: (picture) => {
+        drawMarks([]);
+        if (!picture) {
+          scanStill.clear();
+          return;
+        }
+        scanStill.show(picture);
+        setStatus('locating');
+      },
+      onProgress: (progress) => showProgress(progress, scanStill, setStatus),
+    });
     if (result) showResult(result.cells);
   } catch (error) {
     if (!run.signal.aborted) {
@@ -181,6 +215,7 @@ async function startScan(): Promise<void> {
     stream?.getTracks().forEach((track) => track.stop());
     if (scanning === run) {
       video.srcObject = null;
+      scanStill.clear();
       scanning = null;
     }
   }
@@ -194,7 +229,14 @@ function stopScan(): void {
 
 async function readPhoto(file: File): Promise<void> {
   message = null;
+  const setReading: StatusPanel['set'] = (status, progress, detail) => {
+    readingStatus.set(status, progress, detail);
+    $('photo-stage').dataset.status = status;
+  };
+  readingStatus.clear();
+  setReading('locating');
   show('reading');
+  scrollTo(0, 0);
   let picture: ImageBitmap;
   try {
     picture = await createImageBitmap(file);
@@ -202,13 +244,16 @@ async function readPhoto(file: File): Promise<void> {
     void goHome('photoUnreadable');
     return;
   }
+  readingStill.show(picture);
   try {
-    const { tableFound, cells } = await engine.extract(picture);
+    const { tableFound, cells } = await engine.extract(picture, (p) => showProgress(p, readingStill, setReading));
     if (tableFound) showResult(cells);
     else void goHome('notFoundInPhoto');
   } catch (error) {
     console.error(error);
     void goHome('failed');
+  } finally {
+    readingStill.clear();
   }
 }
 
@@ -221,13 +266,16 @@ language.addEventListener('change', () => {
   renderTexts();
 });
 $('start').addEventListener('click', () => void startScan());
+// Fires at the start and whenever the phone is turned.
+video.addEventListener('resize', fitStage);
+video.addEventListener('loadedmetadata', fitStage);
 $('stop').addEventListener('click', stopScan);
 $('discard').addEventListener('click', () => void goHome());
 $('result-form').addEventListener('submit', (event) => {
   event.preventDefault();
   void confirmAndSave();
 });
-$('done').addEventListener('click', () => void goHome());
+for (const id of ['done', 'back']) $(id).addEventListener('click', () => void goHome());
 const deleteDialog = $<HTMLDialogElement>('delete-dialog');
 $('delete').addEventListener('click', () => {
   deleteDialog.returnValue = '';
@@ -255,6 +303,8 @@ document.addEventListener('visibilitychange', () => {
 
 // Updates wait for the user: a reload would lose values not saved yet.
 const updateApp = registerSW({ onNeedRefresh: () => { $('update').hidden = false; } });
-$('update-now').addEventListener('click', () => void updateApp());
+$('update-now').addEventListener('click', () => {
+  if (document.body.dataset.view !== 'result' || confirm(t('updateLoses'))) void updateApp();
+});
 // An active service worker has all files stored, including Tesseract's.
 void navigator.serviceWorker?.ready.then(() => { $('offline').hidden = false; });

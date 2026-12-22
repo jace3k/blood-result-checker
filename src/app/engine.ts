@@ -1,6 +1,8 @@
+import type { ExtractProgress } from '../pipeline/extract.ts';
 import type { DetectReply, EngineRequest, ExtractReply } from './engine.worker.ts';
 
-type Pending = { resolve: (reply: never) => void; reject: (error: Error) => void };
+type OnProgress = (progress: ExtractProgress) => void;
+type Pending = { resolve: (reply: never) => void; reject: (error: Error) => void; onProgress?: OnProgress };
 
 /** Main-thread side of engine.worker.ts. */
 export class Engine {
@@ -13,8 +15,12 @@ export class Engine {
   start(): Promise<unknown> {
     if (!this.ready) {
       this.worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
-      this.worker.onmessage = ({ data }: MessageEvent<{ id: number; reply: never; error?: string }>) => {
+      this.worker.onmessage = ({ data }: MessageEvent<{ id: number; reply: never; error?: string; progress?: ExtractProgress }>) => {
         const entry = this.pending.get(data.id);
+        if (data.progress) {
+          entry?.onProgress?.(data.progress);
+          return;
+        }
         this.pending.delete(data.id);
         if (data.error === undefined) entry?.resolve(data.reply);
         else entry?.reject(new Error(data.error));
@@ -34,15 +40,15 @@ export class Engine {
     return this.send({ type: 'detect', picture }, [picture]);
   }
 
-  async extract(picture: ImageBitmap): Promise<ExtractReply> {
+  async extract(picture: ImageBitmap, onProgress?: OnProgress): Promise<ExtractReply> {
     await this.start();
-    return this.send({ type: 'extract', picture }, [picture]);
+    return this.send({ type: 'extract', picture }, [picture], onProgress);
   }
 
-  private send<T>(request: EngineRequest, transfer: Transferable[] = []): Promise<T> {
+  private send<T>(request: EngineRequest, transfer: Transferable[] = [], onProgress?: OnProgress): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const id = this.nextId++;
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, onProgress });
       this.worker!.postMessage({ id, request }, transfer);
     });
   }

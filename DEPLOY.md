@@ -47,7 +47,7 @@ git pull && docker compose up -d --build
 scripts/edge-site.sh install    # only if the template or .env changed
 ```
 
-People who have the app open see "A new version is ready" on the start screen; the update waits for their tap.
+People who have the app open see "A new version is ready" in a banner at the top; the update waits for their tap.
 
 ## Taking it down
 

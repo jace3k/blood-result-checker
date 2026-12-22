@@ -121,12 +121,37 @@ function groupSection(group: Group): HTMLElement {
   return section;
 }
 
+const verdictKeys = {
+  ok: 'verdictOk', minor: 'verdictMinor', doctor: 'verdictDoctor', urgent: 'verdictUrgent', unknown: 'verdictUnknown',
+} as const satisfies Record<Assessment['verdict'], TextKey>;
+
+const CHECK = 'M7.5 12.5l3 3 6-6.5';
+const EXCLAMATION = 'M12 7v6M12 16.6v.1';
+const DISC = 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z';
+/** Shapes differ as well as colours: disc, ring, triangle, octagon. */
+const verdictIcons: Record<Assessment['verdict'], [shape: string, sign: string]> = {
+  ok: [DISC, CHECK],
+  minor: [DISC, CHECK],
+  doctor: ['M12 3 22 20.5H2z', 'M12 9.5v5M12 17.4v.1'],
+  urgent: ['M8 2h8l6 6v8l-6 6H8l-6-6V8z', EXCLAMATION],
+  unknown: [DISC, 'M9.2 9.5a2.8 2.8 0 1 1 4.2 2.5c-1 .6-1.4 1-1.4 2M12 17v.1'],
+};
+
+/** Contents of one row in the list of saved results. */
+export function savedRow(result: SavedResult): Node[] {
+  const { verdict } = assess(result.values, result.ranges ?? {});
+  const [shape, sign] = verdictIcons[verdict];
+  const icon = svg('svg', { viewBox: '0 0 24 24', class: `verdict-icon ${verdict}`, 'aria-hidden': 'true' });
+  icon.append(svg('path', { d: shape, class: 'shape' }), svg('path', { d: sign, class: 'sign' }));
+  return [icon, el('span', 'saved-text', el('b', '', formatDate(result.date)), el('span', `saved-verdict ${verdict}`, t(verdictKeys[verdict])))];
+}
+
 function headline(a: Assessment): [title: string, text: string] {
   const total = a.within + a.outside + a.unknown;
   const count = t('withinCount', { n: a.within, total });
   const missing = a.unknown > 0 && a.verdict !== 'unknown' ? ` ${t('missingRanges', { n: a.unknown })}` : '';
-  const key = { ok: 'Ok', minor: 'Minor', doctor: 'Doctor', urgent: 'Urgent', unknown: 'Unknown' }[a.verdict];
-  return [t(`verdict${key}` as TextKey), `${t(`verdict${key}Text` as TextKey, { count })}${missing}`];
+  const key = verdictKeys[a.verdict];
+  return [t(key), `${t(`${key}Text`, { count })}${missing}`];
 }
 
 /** Fills the summary screen for one saved result. */

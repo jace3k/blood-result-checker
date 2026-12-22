@@ -2,7 +2,7 @@
 import { createWorker, OEM } from 'tesseract.js';
 import { config } from '../pipeline/config.ts';
 import { detectTable } from '../pipeline/detect.ts';
-import { extractTable, type CellResult } from '../pipeline/extract.ts';
+import { extractTable, type CellResult, type ExtractProgress } from '../pipeline/extract.ts';
 import { apply, fromRgba, type Gray, type Point } from '../pipeline/image.ts';
 import { tesseractOcr, type Ocr } from '../pipeline/ocr.ts';
 
@@ -31,7 +31,9 @@ function toGray(picture: ImageBitmap): Gray {
   return fromRgba(context.getImageData(0, 0, width, height).data, width, height);
 }
 
-async function handle(request: EngineRequest): Promise<DetectReply | ExtractReply | null> {
+async function handle(
+  request: EngineRequest, onProgress: (progress: ExtractProgress) => void,
+): Promise<DetectReply | ExtractReply | null> {
   if (request.type === 'init') {
     ocr = createWorker('eng', OEM.LSTM_ONLY, {
       workerPath: `${request.assets}worker.min.js`,
@@ -47,7 +49,7 @@ async function handle(request: EngineRequest): Promise<DetectReply | ExtractRepl
   const image = toGray(request.picture);
   const engine = await ocr!;
   if (request.type === 'extract') {
-    const { tableFound, cells } = await extractTable(image, engine, config);
+    const { tableFound, cells } = await extractTable(image, engine, config, onProgress);
     return { tableFound, cells };
   }
   const found = await detectTable(image, engine, config);
@@ -60,7 +62,7 @@ async function handle(request: EngineRequest): Promise<DetectReply | ExtractRepl
 
 addEventListener('message', (event: MessageEvent<{ id: number; request: EngineRequest }>) => {
   const { id, request } = event.data;
-  handle(request).then(
+  handle(request, (progress) => postMessage({ id, progress })).then(
     (reply) => postMessage({ id, reply }),
     (error: unknown) => postMessage({ id, error: String(error) }),
   );

@@ -71,6 +71,11 @@ async function correctRanges(page: Page): Promise<number> {
   return corrected;
 }
 
+/** Exactly one screen may be visible at a time. */
+async function onlyView(page: Page, name: string): Promise<void> {
+  assert.deepEqual(await page.locator('main > section:visible').evaluateAll((all) => all.map((s) => s.id)), [`view-${name}`]);
+}
+
 const shot = async (page: Page, name: string) => {
   if (args.screenshots) await page.screenshot({ path: path.join(args.screenshots, `${name}.png`), fullPage: name !== 'scan' });
 };
@@ -101,6 +106,7 @@ try {
   // Language: the browser's by default, then the user's choice.
   const pl = await open('pl-PL');
   assert.equal(await pl.page.title(), 'Skaner morfologii krwi');
+  await onlyView(pl.page, 'home');
   await pl.page.selectOption('#language', 'en');
   await pl.page.reload();
   assert.equal(await pl.page.title(), 'Blood count scanner');
@@ -113,7 +119,15 @@ try {
   // Uploaded photo.
   let started = performance.now();
   await pl.page.locator('.photo-input').last().setInputFiles(photo);
+  await pl.page.locator('#photo-stage .still').waitFor({ state: 'attached' });
+  await onlyView(pl.page, 'reading');
+  if (args.screenshots) await pl.page.waitForTimeout(700).then(() => pl.page.screenshot({ path: path.join(args.screenshots!, 'photo-locating.png') }));
+  // Two entries per row, value and range.
+  await pl.page.waitForFunction(() => document.querySelectorAll('#photo-stage polygon').length >= 16, null, { timeout: 60_000 });
+  assert.match(await pl.page.locator('#reading-status .status-card:not(.leaving) .status-hint').textContent() ?? '', /^Wiersz \d+ z 17$/);
+  if (args.screenshots) await pl.page.waitForTimeout(400).then(() => pl.page.screenshot({ path: path.join(args.screenshots!, 'photo-reading.png') }));
   await pl.page.locator('#view-result').waitFor({ timeout: 60_000 });
+  assert.equal(await pl.page.locator('.still').count(), 0, 'the picture is dropped after reading');
   assert.deepEqual(await readCells(pl.page), expected);
   console.log(`ok  uploaded photo: all values correct, ${((performance.now() - started) / 1000).toFixed(1)} s including start-up`);
   await shot(pl.page, 'result');
@@ -129,7 +143,7 @@ try {
     let last = performance.now();
     const tick = (now: number) => { w.gaps.push(now - last); last = now; requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
-    const target = document.getElementById('scan-status')!;
+    const target = document.querySelector('#scan-status [role=status]')!;
     const seen: string[] = [];
     (window as unknown as { seen: string[] }).seen = seen;
     new MutationObserver(() => seen.push(`${(performance.now() / 1000).toFixed(1)} ${target.textContent}`)).observe(target, { childList: true });
@@ -137,7 +151,18 @@ try {
   started = performance.now();
   await pl.page.locator('#start').click();
   await pl.page.locator('#marks circle').first().waitFor({ state: 'attached', timeout: 30_000 });
+  assert.equal(await pl.page.locator('#stage').evaluate((e) => {
+    const { videoWidth, videoHeight } = e.querySelector('video')!;
+    const box = e.getBoundingClientRect();
+    return Math.abs(box.width / box.height - videoWidth / videoHeight) < 0.01 && box.height <= innerHeight / 2 + 1;
+  }), true, 'camera box: shape of the picture, at most half the screen');
+  await onlyView(pl.page, 'scan');
+  await pl.page.waitForTimeout(700);
   await shot(pl.page, 'scan');
+  await pl.page.locator('#scan-status .status-card[data-status=reading]:not(.leaving)').waitFor({ timeout: 60_000 });
+  await pl.page.waitForTimeout(700);
+  assert.equal(await pl.page.locator('#scan-status .status-card').count(), 1);
+  if (args.screenshots) await pl.page.screenshot({ path: path.join(args.screenshots, 'scan-reading.png') });
   await pl.page.locator('#view-result').waitFor({ timeout: 90_000 });
   const live = await readCells(pl.page);
   const wrong = Object.keys(expected).filter((p) => live[p] !== expected[p]);
@@ -177,6 +202,8 @@ try {
   for (const language of ['en', 'pl']) {
     await page.selectOption('#language', language);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, `${language}: page is too wide`);
+    const narrowest = await page.locator('.range canvas').evaluateAll((all) => Math.min(...all.map((c) => c.getBoundingClientRect().width)));
+    assert.ok(narrowest > 40, `${language}: printed ranges are too small to compare (${narrowest} px)`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.selectOption('#language', 'pl');
@@ -192,6 +219,7 @@ try {
   assert.deepEqual(await stored(), []);
   await page.locator('#save').click();
   await page.locator('#view-saved').waitFor();
+  await onlyView(page, 'saved');
   assert.equal(await page.locator('#summary-title').evaluate((el) => el === document.activeElement), true);
   assert.equal(await page.locator('#summary .vessel .cell').count(), 16);
   assert.equal(await page.locator('#summary .reading').count(), 16);
@@ -258,6 +286,32 @@ try {
     ['urgent', 'urgent', { values: { ...healthy, PLT: '38', WBC: '3,1' }, ranges: limits }],
     ['old', 'unknown', { values: healthy }],
   ];
+  // The list shows each verdict; the header stays and leads back.
+  for (const [i, [, , result]] of cases.entries()) await add({ ...result, date: `2026-02-0${i + 1}` });
+  await page.reload();
+  await page.locator('#saved button').nth(4).waitFor();
+  assert.deepEqual((await page.locator('#saved .verdict-icon').evaluateAll((all) => all.map((e) => e.classList[1]))).sort(),
+    ['doctor', 'minor', 'ok', 'unknown', 'urgent']);
+  assert.equal(await page.locator('#back').isVisible(), false);
+  await shot(page, 'home-list');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'list: page is too wide');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (let left = cases.length; left > 0; left--) {
+    await page.locator('#saved button').first().click();
+    await page.evaluate(() => scrollTo(0, 500));
+    assert.equal(await page.locator('header').evaluate((e) => e.getBoundingClientRect().top), 0);
+    if (left === 3 && args.screenshots) await page.screenshot({ path: path.join(args.screenshots, 'scrolled.png') });
+    await page.locator('#back').click();
+    await page.locator('#view-home').waitFor();
+    await page.locator('#saved button').first().click();
+    await page.locator('#delete').click();
+    await page.locator('#delete-dialog button[value=delete]').click();
+    await page.locator('#view-home').waitFor();
+    await page.waitForFunction((n) => document.querySelectorAll('#saved button').length === n, left - 1);
+  }
+  console.log('ok  list: an icon for each verdict; header stays while scrolling, back button works');
+
   for (const [name, verdict, result] of cases) {
     await add(result);
     await page.reload();

@@ -10,11 +10,19 @@ const en = {
   privacy: 'Pictures are processed on this device only. They are never uploaded or stored; only the values you confirm are saved, in this browser.',
   disclaimer: 'The app compares values with the ranges printed by your lab and gives general hints. It does not make a diagnosis and does not replace a doctor.',
   cancel: 'Cancel',
-  reading: 'Reading the values…',
-  loading: 'Preparing text recognition…',
-  searching: 'Looking for the table. Fit the whole table in the picture.',
-  tooSmall: 'Table found, but the print is too small. Move closer.',
-  holdStill: 'Table found. Hold still…',
+  reading: 'Reading the values',
+  readingHint: 'This takes a few seconds.',
+  readingRow: 'Row {n} of {total}',
+  locating: 'Studying the picture',
+  locatingHint: 'Finding the rows and columns.',
+  loading: 'Getting ready',
+  loadingHint: 'The first time can take a little longer.',
+  searching: 'Looking for the table',
+  searchingHint: 'Fit the whole table in the picture.',
+  tooSmall: 'Move a little closer',
+  tooSmallHint: 'The table is there, but the print is too small.',
+  holdStill: 'Hold still',
+  holdStillHint: 'Table found. The picture is taken automatically.',
   resultTitle: 'Check the values',
   summaryOk: 'No problems detected. Compare every value with the printout and correct any mistakes.',
   summaryCheck: 'Values that need a closer look: {n}. Compare every value with the printout and correct any mistakes.',
@@ -49,6 +57,7 @@ const en = {
   offlineReady: 'Ready to work offline.',
   updateReady: 'A new version is ready.',
   update: 'Update',
+  updateLoses: 'Update now? The values on this screen are not saved yet and will be lost.',
   range: 'Range',
   rangeLow: '{param}, lower limit',
   rangeHigh: '{param}, upper limit',
@@ -87,6 +96,7 @@ const en = {
   readMore: 'Read more about blood counts',
   summaryNote: 'These are general hints based on the lab’s ranges, not a diagnosis. A doctor also considers your symptoms, age, medicines and earlier results. A result within range does not rule out every illness.',
   done: 'Done',
+  back: 'Back',
 };
 
 export type TextKey = keyof typeof en;
@@ -101,11 +111,19 @@ const pl: Record<TextKey, string> = {
   privacy: 'Zdjęcia są przetwarzane tylko na tym urządzeniu. Nie są nigdzie wysyłane ani zapisywane. W tej przeglądarce zapisują się tylko zatwierdzone wartości.',
   disclaimer: 'Aplikacja porównuje wartości z normami wydrukowanymi przez laboratorium i podaje ogólne wskazówki. Nie stawia diagnozy i nie zastępuje lekarza.',
   cancel: 'Anuluj',
-  reading: 'Odczytywanie wartości…',
-  loading: 'Przygotowywanie rozpoznawania tekstu…',
-  searching: 'Szukam tabeli. Ustaw telefon tak, aby było widać ją całą.',
-  tooSmall: 'Tabela znaleziona, ale druk jest zbyt mały. Przybliż telefon.',
-  holdStill: 'Tabela znaleziona. Nie ruszaj telefonem…',
+  reading: 'Odczytuję wartości',
+  readingHint: 'To potrwa kilka sekund.',
+  readingRow: 'Wiersz {n} z {total}',
+  locating: 'Przyglądam się zdjęciu',
+  locatingHint: 'Szukam wierszy i kolumn tabeli.',
+  loading: 'Przygotowuję skaner',
+  loadingHint: 'Za pierwszym razem może to potrwać dłużej.',
+  searching: 'Szukam tabeli',
+  searchingHint: 'Pokaż całą tabelę w kadrze.',
+  tooSmall: 'Przybliż telefon',
+  tooSmallHint: 'Widzę tabelę, ale druk jest za mały.',
+  holdStill: 'Nie ruszaj telefonem',
+  holdStillHint: 'Tabela znaleziona. Zdjęcie zrobi się samo.',
   resultTitle: 'Sprawdź wartości',
   summaryOk: 'Nie wykryto problemów. Porównaj każdą wartość z wydrukiem i popraw błędy.',
   summaryCheck: 'Wartości wymagające uwagi: {n}. Porównaj każdą wartość z wydrukiem i popraw błędy.',
@@ -140,6 +158,7 @@ const pl: Record<TextKey, string> = {
   offlineReady: 'Aplikacja działa też bez internetu.',
   updateReady: 'Dostępna jest nowa wersja.',
   update: 'Zaktualizuj',
+  updateLoses: 'Zaktualizować teraz? Wartości na tym ekranie nie są jeszcze zapisane i przepadną.',
   range: 'Norma',
   rangeLow: '{param}, dolna granica normy',
   rangeHigh: '{param}, górna granica normy',
@@ -178,6 +197,7 @@ const pl: Record<TextKey, string> = {
   readMore: 'Więcej o morfologii krwi',
   summaryNote: 'To ogólne wskazówki na podstawie norm laboratorium, a nie diagnoza. Lekarz bierze też pod uwagę objawy, wiek, leki i wcześniejsze wyniki. Wynik w normie nie wyklucza każdej choroby.',
   done: 'Gotowe',
+  back: 'Wróć',
 };
 
 const texts = { en, pl };
@@ -230,9 +250,6 @@ function applyTexts(): void {
   document.title = t('title');
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
     el.textContent = t(el.dataset.i18n as TextKey);
-  }
-  for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-label]')) {
-    el.setAttribute('aria-label', t(el.dataset.i18nLabel as TextKey));
   }
 }
 
